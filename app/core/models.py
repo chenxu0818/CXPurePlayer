@@ -189,7 +189,21 @@ class RecordTask:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "RecordTask":
         known = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
-        return cls(**{k: v for k, v in data.items() if k in known})
+        task = cls(**{k: v for k, v in data.items() if k in known})
+        # 循环属性自恢复：任务带着循环规则（星期/自定义日期/循环时刻）却
+        # 被记成 once，或 frequency 值损坏时，界面会误显示“单次”且调度不再重排。
+        # 依据仍在的规则字段还原真实频率，避免一次录制后循环属性丢失。
+        has_cycle = bool(task.weekdays or task.custom_dates or task.time_start)
+        if task.frequency not in ("once", "daily", "weekly", "custom") or (
+            has_cycle and task.frequency == "once"
+        ):
+            if task.custom_dates:
+                task.frequency = "custom"
+            elif task.weekdays:
+                task.frequency = "weekly"
+            elif task.time_start:
+                task.frequency = "daily"
+        return task
 
 
 @dataclass

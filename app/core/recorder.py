@@ -291,13 +291,29 @@ class Recorder(QObject):
         单次任务返回 False（保持完成态）。周/自定义任务若已无后续日期，返回 False
         表示任务全部完成。重排后写入新的 start_time/end_time 并复位为等待中。
         """
-        if task.frequency == "once":
+        # 显式保留循环频率：无论后续重排成功与否，循环任务都不能退化成单次。
+        frequency = task.frequency
+        if frequency == "once":
             return False
         hs = parse_hhmm(task.time_start)
         he = parse_hhmm(task.time_end)
         start = parse_time(task.start_time)
+        # 老数据或从编辑路径写回的循环任务可能缺 time_start/time_end；
+        # 从本次具体窗口的 start_time/end_time 推断时刻，避免因缺字段直接
+        # 放弃重排（表现为循环任务只录一次就不再录）。
+        if (hs is None or he is None) and start is not None:
+            end_dt = parse_time(task.end_time)
+            if hs is None:
+                hs = (start.hour, start.minute)
+                task.time_start = f"{hs[0]:02d}:{hs[1]:02d}"
+            if he is None:
+                ref = end_dt or (start + timedelta(hours=1))
+                he = (ref.hour, ref.minute)
+                task.time_end = f"{he[0]:02d}:{he[1]:02d}"
         if hs is None or he is None or start is None:
             return False
+        # 频率不得被重排流程改写（防御：任何下游代码都不应把它改成 once）
+        task.frequency = frequency
         # 从当前窗口的下一天开始找，避免重复匹配同一天
         base = start.date() + timedelta(days=1)
         window = next_occurrence(
@@ -322,6 +338,13 @@ class Recorder(QObject):
         hs = parse_hhmm(task.time_start)
         he = parse_hhmm(task.time_end)
         start = parse_time(task.start_time)
+        if (hs is None or he is None) and start is not None:
+            end_dt = parse_time(task.end_time)
+            if hs is None:
+                hs = (start.hour, start.minute)
+            if he is None:
+                ref = end_dt or (start + timedelta(hours=1))
+                he = (ref.hour, ref.minute)
         if hs is None or he is None or start is None:
             return None
         window = next_occurrence(
@@ -596,6 +619,10 @@ class Recorder(QObject):
         # 直接 getattr 会永远为空，导致断流后不会重连。
         data = event.as_dict() if hasattr(event, "as_dict") else {}
         name = data.get("event") or getattr(event, "event", "")
+        # python-mpv 1.x 的事件字段是 bytes，b'end-file' != 'end-file' 会让
+        # 断流判定永远不成立，录制中断后不会重连。
+        if isinstance(name, bytes):
+            name = name.decode("utf-8", "replace")
         if name != "end-file":
             return
         if task.status != TaskStatus.RECORDING.value:

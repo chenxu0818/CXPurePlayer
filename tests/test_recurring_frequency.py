@@ -1,0 +1,95 @@
+"""回归：循环任务录制一次后不得退化为单次。
+
+覆盖两类现象：
+- 频率列显示“单次”：RecordTask 从 JSON 恢复时，循环规则仍在却被记成 once。
+- 不再录下一次：time_start/time_end 缺失导致 _reschedule 直接放弃重排。
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from datetime import datetime, timedelta  # noqa: E402
+
+from app.core.models import RecordTask, TaskStatus  # noqa: E402
+from app.core.recorder import Recorder, parse_time  # noqa: E402
+from app.core.settings import AppSettings  # noqa: E402
+
+
+def _recorder() -> Recorder:
+    r = Recorder(AppSettings())
+    r._save = lambda: None  # type: ignore[method-assign]
+    return r
+
+
+def test_from_dict_restores_frequency_from_cycle_rules() -> None:
+    # 循环规则还在，但 frequency 被记成 once / 损坏 -> 必须还原为循环
+    weekly = RecordTask.from_dict({
+        "id": "w", "channel": "c", "frequency": "once",
+        "weekdays": "0,2", "time_start": "20:00", "time_end": "21:00",
+    })
+    assert weekly.frequency == "weekly"
+
+    custom = RecordTask.from_dict({
+        "id": "c", "channel": "c", "frequency": "once",
+        "custom_dates": "2026-12-01,2026-12-05",
+        "time_start": "20:00", "time_end": "21:00",
+    })
+    assert custom.frequency == "custom"
+
+    daily = RecordTask.from_dict({
+        "id": "d", "channel": "c", "frequency": "",
+        "time_start": "20:00", "time_end": "21:00",
+    })
+    assert daily.frequency == "daily"
+
+
+def test_from_dict_keeps_genuine_once_task() -> None:
+    once = RecordTask.from_dict({
+        "id": "o", "channel": "c", "frequency": "once",
+        "start_time": "2026-12-01 20:00", "end_time": "2026-12-01 21:00",
+    })
+    assert once.frequency == "once"
+
+
+def test_reschedule_without_hhmm_still_loops() -> None:
+    r = _recorder()
+    now = datetime.now()
+    start = (now - timedelta(hours=2)).replace(second=0, microsecond=0)
+    end = start + timedelta(hours=1)
+    task = RecordTask(
+        id="x", channel="c", frequency="daily",
+        # 故意缺失 time_start/time_end，模拟损坏/旧数据
+        time_start="", time_end="",
+        start_time=start.strftime("%Y-%m-%d %H:%M"),
+        end_time=end.strftime("%Y-%m-%d %H:%M"),
+        status=TaskStatus.RECORDING.value,
+    )
+    ok = r._reschedule(task)
+    assert ok is True
+    assert task.frequency == "daily"
+    assert task.status == TaskStatus.WAITING.value
+    new_start = parse_time(task.start_time)
+    assert new_start is not None and new_start > now
+    # 缺失的时刻被成功推断并回填
+    assert task.time_start == "20:00" or task.time_start == start.strftime("%H:%M")
+
+
+def test_reschedule_weekly_keeps_frequency() -> None:
+    r = _recorder()
+    now = datetime.now()
+    start = (now - timedelta(hours=2)).replace(second=0, microsecond=0)
+    task = RecordTask(
+        id="w", channel="c", frequency="weekly", weekdays="0,1,2,3,4,5,6",
+        time_start=start.strftime("%H:%M"),
+        time_end=(start + timedelta(hours=1)).strftime("%H:%M"),
+        start_time=start.strftime("%Y-%m-%d %H:%M"),
+        end_time=(start + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
+        status=TaskStatus.RECORDING.value,
+    )
+    assert r._reschedule(task) is True
+    assert task.frequency == "weekly"
+    assert task.status == TaskStatus.WAITING.value
