@@ -47,14 +47,47 @@ def test_from_dict_restores_frequency_from_cycle_rules() -> None:
     assert daily.frequency == "daily"
 
 
+def test_from_dict_restores_cycle_misrecorded_as_once() -> None:
+    # 现场场景：每日任务录制完成后，frequency 被异常记成 once，但循环时刻仍在。
+    # 有成对的 time_start/time_end，应还原为 daily 并恢复重排能力。
+    daily = RecordTask.from_dict({
+        "id": "cctv8", "channel": "CCTV8", "frequency": "once",
+        "start_time": "2026-11-29 13:00", "end_time": "2026-11-29 15:00",
+        "time_start": "13:00", "time_end": "15:00", "run_index": 1,
+    })
+    assert daily.frequency == "daily"
+
+    weekly = RecordTask.from_dict({
+        "id": "w", "channel": "c", "frequency": "once",
+        "weekdays": "0,2,4", "time_start": "20:00", "time_end": "21:00",
+        "run_index": 3,
+    })
+    assert weekly.frequency == "weekly"
+
+    custom = RecordTask.from_dict({
+        "id": "c", "channel": "c", "frequency": "once",
+        "custom_dates": "2026-12-01,2026-12-05",
+        "time_start": "20:00", "time_end": "21:00",
+    })
+    assert custom.frequency == "custom"
+
+
 def test_from_dict_keeps_genuine_once_task() -> None:
-    # 合法 once 必须尊重，即使残留了规则字段（从循环切回单次会残留）
+    # 合法 once 必须尊重：只有单个残留字段、无成对时刻、run_index=0 时
+    # 视为从循环切回单次的任务，不能被误判为循环而反复录制。
     once = RecordTask.from_dict({
         "id": "o", "channel": "c", "frequency": "once",
         "start_time": "2026-12-01 20:00", "end_time": "2026-12-01 21:00",
         "time_start": "20:00", "weekdays": "0,2",
     })
     assert once.frequency == "once"
+
+    # 干净的合法单次任务：无任何循环规则字段
+    clean = RecordTask.from_dict({
+        "id": "o2", "channel": "c", "frequency": "once",
+        "start_time": "2026-12-01 20:00", "end_time": "2026-12-01 21:00",
+    })
+    assert clean.frequency == "once"
 
 
 def test_reschedule_without_hhmm_still_loops() -> None:
@@ -78,6 +111,29 @@ def test_reschedule_without_hhmm_still_loops() -> None:
     assert new_start is not None and new_start > now
     # 缺失的时刻被成功推断并回填
     assert task.time_start == "20:00" or task.time_start == start.strftime("%H:%M")
+
+
+def test_reschedule_repairs_frequency_misrecorded_as_once() -> None:
+    # 运行期 frequency 被异常写成 once 的每日任务，录制完成后必须仍重排，
+    # 不能退化成单次（用户现场“CCTV8下午电视”的复现用例）。
+    r = _recorder()
+    now = datetime.now()
+    start = (now - timedelta(hours=2)).replace(second=0, microsecond=0)
+    end = start + timedelta(hours=1)
+    task = RecordTask(
+        id="cctv8", channel="CCTV8", frequency="once",  # 异常写入的 once
+        start_time=start.strftime("%Y-%m-%d %H:%M"),
+        end_time=end.strftime("%Y-%m-%d %H:%M"),
+        time_start=start.strftime("%H:%M"),
+        time_end=end.strftime("%H:%M"),
+        run_index=1,
+        status=TaskStatus.RECORDING.value,
+    )
+    assert r._reschedule(task) is True
+    assert task.frequency == "daily"
+    assert task.status == TaskStatus.WAITING.value
+    new_start = parse_time(task.start_time)
+    assert new_start is not None and new_start > now
 
 
 def test_reschedule_weekly_keeps_frequency() -> None:

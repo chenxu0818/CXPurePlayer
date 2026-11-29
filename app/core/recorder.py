@@ -292,6 +292,9 @@ class Recorder(QObject):
         表示任务全部完成。重排后写入新的 start_time/end_time 并复位为等待中。
         """
         # 显式保留循环频率：无论后续重排成功与否，循环任务都不能退化成单次。
+        # 若运行期 frequency 被异常写成 once，先依据仍在的循环规则还原，
+        # 否则会直接放弃重排，表现为循环任务录制一次后不再录下一次。
+        task.restore_cycle_frequency()
         frequency = task.frequency
         if frequency == "once":
             return False
@@ -335,6 +338,8 @@ class Recorder(QObject):
 
     def _spawn_next_task(self, task: RecordTask, now: datetime) -> Optional[RecordTask]:
         """为错过的循环任务生成下一次等待任务；原任务保留为失败记录。"""
+        # 与 _reschedule 同源：先还原可能被误记为 once 的循环频率。
+        task.restore_cycle_frequency()
         hs = parse_hhmm(task.time_start)
         he = parse_hhmm(task.time_end)
         start = parse_time(task.start_time)

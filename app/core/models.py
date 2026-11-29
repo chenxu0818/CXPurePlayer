@@ -186,23 +186,59 @@ class RecordTask:
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
+    @staticmethod
+    def _valid_hhmm(value: Any) -> bool:
+        if not isinstance(value, str):
+            return False
+        parts = value.split(":")
+        if len(parts) != 2:
+            return False
+        try:
+            hour, minute = int(parts[0]), int(parts[1])
+        except ValueError:
+            return False
+        return 0 <= hour <= 23 and 0 <= minute <= 59
+
+    def restore_cycle_frequency(self) -> str:
+        """修正被误记为 once 的循环任务频率，返回修正后的频率。
+
+        循环任务的频率可能在异常写入中被记成 ``once``，表现为界面显示“单次”
+        且 ``_reschedule`` 放弃重排（录制完一次就不再录）。这里依据仍在的循环
+        规则还原真实频率。为避免误伤合法单次任务，仅采用强信号：
+
+        - ``frequency`` 值本身损坏（缺失/空/未知）→ 一律按规则还原；
+        - ``frequency == once`` 且 ``time_start``/``time_end`` **成对**有效
+          （循环任务的硬特征，单次任务经对话框创建/编辑时二者一律清空），
+          或 ``run_index > 0``（已执行过重排的强证据）→ 还原为循环频率；
+        - 只有单个残留字段（如仅 ``time_start``）且 ``run_index == 0`` →
+          视为合法单次任务，保持 ``once``。
+        """
+        if self.frequency not in FREQUENCIES:
+            if self.custom_dates:
+                self.frequency = FREQ_CUSTOM
+            elif self.weekdays:
+                self.frequency = FREQ_WEEKLY
+            elif self._valid_hhmm(self.time_start):
+                self.frequency = FREQ_DAILY
+            else:
+                self.frequency = FREQ_ONCE
+        elif self.frequency == FREQ_ONCE:
+            paired_hhmm = (self._valid_hhmm(self.time_start)
+                           and self._valid_hhmm(self.time_end))
+            looped = int(self.run_index or 0) > 0
+            if self.custom_dates:
+                self.frequency = FREQ_CUSTOM
+            elif self.weekdays and (paired_hhmm or looped):
+                self.frequency = FREQ_WEEKLY
+            elif paired_hhmm:
+                self.frequency = FREQ_DAILY
+        return self.frequency
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "RecordTask":
         known = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
         task = cls(**{k: v for k, v in data.items() if k in known})
-        # 循环属性自恢复：frequency 值损坏（缺失/空/未知类型）时，界面会误显示
-        # “单次”且调度不再重排。依据仍在的循环规则字段还原真实频率。
-        # 注意：合法的 "once" 必须尊重——从循环切回单次的任务可能残留规则字段，
-        # 不能据此把它改回循环，否则单次任务会意外反复录制。
-        if task.frequency not in ("once", "daily", "weekly", "custom"):
-            if task.custom_dates:
-                task.frequency = "custom"
-            elif task.weekdays:
-                task.frequency = "weekly"
-            elif task.time_start:
-                task.frequency = "daily"
-            else:
-                task.frequency = "once"
+        task.restore_cycle_frequency()
         return task
 
 
