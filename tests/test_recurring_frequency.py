@@ -26,31 +26,33 @@ def _recorder() -> Recorder:
 
 
 def test_from_dict_restores_frequency_from_cycle_rules() -> None:
-    # 循环规则还在，但 frequency 被记成 once / 损坏 -> 必须还原为循环
+    # frequency 值损坏（空/未知）时，依据仍在的循环规则字段还原
     weekly = RecordTask.from_dict({
-        "id": "w", "channel": "c", "frequency": "once",
+        "id": "w", "channel": "c", "frequency": "",
         "weekdays": "0,2", "time_start": "20:00", "time_end": "21:00",
     })
     assert weekly.frequency == "weekly"
 
     custom = RecordTask.from_dict({
-        "id": "c", "channel": "c", "frequency": "once",
+        "id": "c", "channel": "c", "frequency": None,
         "custom_dates": "2026-12-01,2026-12-05",
         "time_start": "20:00", "time_end": "21:00",
     })
     assert custom.frequency == "custom"
 
     daily = RecordTask.from_dict({
-        "id": "d", "channel": "c", "frequency": "",
+        "id": "d", "channel": "c", "frequency": "Daily",
         "time_start": "20:00", "time_end": "21:00",
     })
     assert daily.frequency == "daily"
 
 
 def test_from_dict_keeps_genuine_once_task() -> None:
+    # 合法 once 必须尊重，即使残留了规则字段（从循环切回单次会残留）
     once = RecordTask.from_dict({
         "id": "o", "channel": "c", "frequency": "once",
         "start_time": "2026-12-01 20:00", "end_time": "2026-12-01 21:00",
+        "time_start": "20:00", "weekdays": "0,2",
     })
     assert once.frequency == "once"
 
