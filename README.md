@@ -57,11 +57,11 @@ A local video player and IPTV player built on PySide6 and libmpv, with a modern,
 
 Current version: **v1.0.4**. A Windows x64 single-file EXE is provided. The v1.0.3 macOS DMGs remain published but are no longer maintained.
 
-| Platform | File | Notes |
-| --- | --- | --- |
-| Windows 10 / 11 x64 | `CXPurePlayer-v1.0.4-win-x64.exe` | Single-file EXE, no install needed, bundles LGPL libmpv and Qt runtime |
-| macOS 11+ Apple Silicon | `CXPurePlayer-v1.0.3-macos-arm64.dmg` | v1.0.3 only, no further maintenance |
-| macOS 11+ Intel | `CXPurePlayer-v1.0.3-macos-x86_64.dmg` | v1.0.3 only, no further maintenance |
+| Platform                | File                                   | Notes                                                                  |
+| ----------------------- | -------------------------------------- | ---------------------------------------------------------------------- |
+| Windows 10 / 11 x64     | `CXPurePlayer-v1.0.4-win-x64.exe`      | Single-file EXE, no install needed, bundles LGPL libmpv and Qt runtime |
+| macOS 11+ Apple Silicon | `CXPurePlayer-v1.0.3-macos-arm64.dmg`  | v1.0.3 only, no further maintenance                                    |
+| macOS 11+ Intel         | `CXPurePlayer-v1.0.3-macos-x86_64.dmg` | v1.0.3 only, no further maintenance                                    |
 
 - On Windows, just double-click the EXE. Configuration and data are written next to it: `settings.ini`, `channels.json`, `recordings.json`, `record/`, matching v1.0.2 usage.
 - On macOS, open the DMG and drag the app to Applications. Config, recordings, and logs go to `~/Library/Application Support/CXPurePlayer`. The app is ad-hoc signed but not notarized; if macOS blocks the first launch, right-click the app and choose Open.
@@ -79,7 +79,7 @@ Current version: **v1.0.4**. A Windows x64 single-file EXE is provided. The v1.0
 
 ## Preview
 
-![CXPurePlayer main window](docs/ui-speed-badge-preview.png)
+![CXPurePlayer main window](docs/ui-preview-en.png)
 
 ## Details
 
@@ -108,6 +108,7 @@ Current version: **v1.0.4**. A Windows x64 single-file EXE is provided. The v1.0
 - Recording uses libmpv `stream-record` by default with source container, or TS / MP4 / MKV. FLV is not offered and no re-encoding is performed.
 - On exit, recording tasks are stopped cleanly and files are saved. Stream interruptions are retried at the configured interval, and task submission is blocked when disk space is low.
 
+
 ### Theme, language, and scaling
 
 - Theme, language, and UI scaling share one global sync mechanism: switching refreshes the main window, menus, drawers, dialogs, and Tab OSD immediately without a restart.
@@ -125,17 +126,17 @@ Current version: **v1.0.4**. A Windows x64 single-file EXE is provided. The v1.0
 
 ## Shortcuts
 
-| Shortcut | Action | Shortcut | Action |
-| --- | --- | --- | --- |
-| `Ctrl+O` | Open file | `Ctrl+Q` | Quit |
-| `Ctrl+U` | Open IPTV channel URL | `Ctrl+L` / `F6` | Playlist |
-| `Ctrl+I` | Properties | `Ctrl+,` | Settings |
-| `Tab` | Playback info OSD | `Space` | Play / Pause (fullscreen too) |
-| `S` | Stop | `Enter` / `F11` | Fullscreen / exit and restore |
-| `Esc` | Exit fullscreen and restore / close OSD | `←` / `→` | Seek back / forward (fullscreen too) |
-| `↑` / `↓` | Volume up / down | `M` | Toggle mute |
-| `Alt+S` | Single screenshot | `Alt+T` | Thumbnail screenshot |
-| `Alt+C` | Continuous screenshot | `F7` | IPTV panel |
+| Shortcut  | Action                                  | Shortcut        | Action                               |
+| --------- | --------------------------------------- | --------------- | ------------------------------------ |
+| `Ctrl+O`  | Open file                               | `Ctrl+Q`        | Quit                                 |
+| `Ctrl+U`  | Open IPTV channel URL                   | `Ctrl+L` / `F6` | Playlist                             |
+| `Ctrl+I`  | Properties                              | `Ctrl+,`        | Settings                             |
+| `Tab`     | Playback info OSD                       | `Space`         | Play / Pause (fullscreen too)        |
+| `S`       | Stop                                    | `Enter` / `F11` | Fullscreen / exit and restore        |
+| `Esc`     | Exit fullscreen and restore / close OSD | `←` / `→`       | Seek back / forward (fullscreen too) |
+| `↑` / `↓` | Volume up / down                        | `M`             | Toggle mute                          |
+| `Alt+S`   | Single screenshot                       | `Alt+T`         | Thumbnail screenshot                 |
+| `Alt+C`   | Continuous screenshot                   | `F7`            | IPTV panel                           |
 
 ## Version scope
 

@@ -3,17 +3,14 @@ from __future__ import annotations
 
 import inspect
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontMetrics
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QHeaderView
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QHeaderView, QStyleOptionViewItem
 
 from app.core.models import RecordTask, TaskStatus
 from app.core.theme import build_stylesheet
 from app.core.ui_scale import Metrics
 from app.ui.main_window import MainWindow
-from app.ui.record_dialog import (
-    RecordTasksDialog, _elide_prefix, _OutputDirElideDelegate,
-)
+from app.ui.record_dialog import RecordTasksDialog
 from app.ui.screenshot_dialogs import ContinuousDialog
 
 
@@ -28,14 +25,28 @@ def test_double_click_toggles_play_pause() -> None:
     assert "self.player_widget.doubleClicked.connect(self._toggle_fullscreen)" not in source
 
 
-def test_output_dir_elides_prefix_with_three_dots(app: QApplication) -> None:
+def test_delegate_elides_prefix_in_init_style_option(app: QApplication, metrics: Metrics) -> None:
+    """省略必须在 initStyleOption 中完成，否则父类绘制时会把原文写回。"""
+    dlg = RecordTasksDialog(metrics)
     text = r"D:\app\CXPurePlayer\dist\record\afternoon\2026-11-26_20-24-13.ts"
-    fm = QFontMetrics(app.font())
-    assert _elide_prefix(text, fm, 5000) == text
-    elided = _elide_prefix(text, fm, 120)
-    assert elided.endswith("...")
-    assert elided[:-3] and text.startswith(elided[:-3])
-    assert elided.startswith("D:")
+    dlg.set_tasks([RecordTask(id="t1", channel="CCTV8", output=text,
+                              status=TaskStatus.COMPLETED.value)])
+
+    delegate = dlg.table.itemDelegate()
+    index = dlg.table.model().index(0, dlg.COL_OUTPUT_DIR)
+    option = QStyleOptionViewItem()
+    option.rect = QRect(0, 0, metrics.s(180), metrics.s(30))
+    delegate.initStyleOption(option, index)
+    assert option.text.endswith(("...", "…"))  # Qt 默认用单字符省略号
+    prefix = option.text[:-1] if option.text.endswith("…") else option.text[:-3]
+    assert prefix and text.startswith(prefix)
+    assert option.text.startswith("D:")
+
+    # 父类 paint 内部再次 initStyleOption 时仍应拿到已省略文本。
+    option2 = QStyleOptionViewItem()
+    option2.rect = option.rect
+    delegate.initStyleOption(option2, index)
+    assert option2.text == option.text
 
 
 def test_record_table_single_selection_and_split_output(app: QApplication, metrics: Metrics) -> None:
@@ -59,9 +70,8 @@ def test_record_table_single_selection_and_split_output(app: QApplication, metri
     assert dlg.table.verticalHeader().defaultSectionSize() == metrics.s(30)
     assert "\\n" not in dlg.table.item(0, dlg.COL_TIME).text()
     assert dlg.table.itemDelegate() is not None
-    # 输出目录从开头逐字显示，剩余部分才用三个点代替；其余字段仍为右侧省略。
-    dir_delegate = dlg.table.itemDelegateForColumn(dlg.COL_OUTPUT_DIR)
-    assert isinstance(dir_delegate, _OutputDirElideDelegate)
+    # 输出目录与时间区间共用表格级右省略委托：保留开头，其余以 ... 代替。
+    assert dlg.table.itemDelegateForColumn(dlg.COL_OUTPUT_DIR) is None
     assert dlg.table.itemDelegate().mode == Qt.TextElideMode.ElideRight
 
     # 已完成任务不可编辑；其他状态可编辑。

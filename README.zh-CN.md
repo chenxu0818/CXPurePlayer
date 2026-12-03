@@ -79,7 +79,7 @@
 
 ## 界面预览
 
-![CXPurePlayer 主界面](docs/ui-speed-badge-preview.png)
+![CXPurePlayer 主界面](docs/ui-preview-zh.png)
 
 ## 功能说明
 

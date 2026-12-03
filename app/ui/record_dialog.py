@@ -505,44 +505,19 @@ def next_future_custom(base: date, dates: list, hs: tuple, he: tuple) -> date:
 
 
 class _ElideItemDelegate(QStyledItemDelegate):
-    """单元格统一单行显示，宽度不足时按指定省略模式截断。"""
+    """单元格统一单行显示，宽度不足时保留开头并以 `...` 截断。"""
 
     def __init__(self, parent=None, mode: Qt.TextElideMode = Qt.TextElideMode.ElideRight) -> None:
         super().__init__(parent)
         self.mode = mode
 
-    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
-        opt = QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
-        if opt.text:
-            available = max(0, opt.rect.width() - 8)
-            opt.text = opt.fontMetrics.elidedText(opt.text, self.mode, available)
-        super().paint(painter, opt, index)
-
-
-def _elide_prefix(text: str, font_metrics, width: int) -> str:
-    """尽量显示原文前缀，仅当确实放不下时用三个点代替其余部分。"""
-    if width <= 0:
-        return ""
-    if font_metrics.horizontalAdvance(text) <= width:
-        return text
-    dots = "..."
-    room = max(0, width - font_metrics.horizontalAdvance(dots))
-    cut = 0
-    while cut < len(text) and font_metrics.horizontalAdvance(text[:cut + 1]) <= room:
-        cut += 1
-    return text[:cut] + dots
-
-
-class _OutputDirElideDelegate(_ElideItemDelegate):
-    """输出目录列：从开头逐字显示，放不下的部分才用 `...` 代替。"""
-
-    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
-        opt = QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
-        if opt.text:
-            opt.text = _elide_prefix(opt.text, opt.fontMetrics, max(0, opt.rect.width() - 8))
-        super().paint(painter, opt, index)
+    def initStyleOption(self, option: QStyleOptionViewItem, index) -> None:
+        # QStyledItemDelegate.paint() 内部会再次调用 initStyleOption；
+        # 若在 paint() 中改 opt.text，父类中途会把原文写回，导致省略无效。
+        super().initStyleOption(option, index)
+        if option.text and option.rect.width() > 0:
+            available = max(0, option.rect.width() - 8)
+            option.text = option.fontMetrics.elidedText(option.text, self.mode, available)
 
 
 class RecordTasksDialog(QDialog):
@@ -579,12 +554,9 @@ class RecordTasksDialog(QDialog):
 
         self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(self._headers())
-        # 所有字段统一单行：宽度不足时用省略号截断，悬浮仍可看到完整文本。
+        # 所有字段统一单行：宽度不足时保留开头并以 ... 截断（与时间区间一致），
+        # 悬浮仍可看到完整文本。
         self.table.setItemDelegate(_ElideItemDelegate(self.table))
-        # 输出目录路径通常很长：尽量显示开头，剩余部分才用三个点代替。
-        self.table.setItemDelegateForColumn(
-            self.COL_OUTPUT_DIR, _OutputDirElideDelegate(self.table)
-        )
         header = self.table.horizontalHeader()
         for column, width in (
             (self.COL_CREATED, 148), (self.COL_STATUS, 76), (self.COL_FREQ, 76),
