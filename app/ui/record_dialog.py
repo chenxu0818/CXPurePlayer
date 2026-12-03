@@ -505,16 +505,18 @@ def next_future_custom(base: date, dates: list, hs: tuple, he: tuple) -> date:
 
 
 class _ElideItemDelegate(QStyledItemDelegate):
-    """单元格统一单行显示，宽度不足时右侧以省略号（...）截断。"""
+    """单元格统一单行显示，宽度不足时按指定省略模式截断。"""
+
+    def __init__(self, parent=None, mode: Qt.TextElideMode = Qt.TextElideMode.ElideRight) -> None:
+        super().__init__(parent)
+        self.mode = mode
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         if opt.text:
             available = max(0, opt.rect.width() - 8)
-            opt.text = opt.fontMetrics.elidedText(
-                opt.text, Qt.TextElideMode.ElideRight, available
-            )
+            opt.text = opt.fontMetrics.elidedText(opt.text, self.mode, available)
         super().paint(painter, opt, index)
 
 
@@ -550,23 +552,20 @@ class RecordTasksDialog(QDialog):
         m = self.metrics
         layout = QVBoxLayout(self)
 
-        top = QHBoxLayout()
-        top.addStretch(1)
-        self.new_btn = compact_button(QPushButton(tr("新建录制任务")), m)
-        self.new_btn.setObjectName("primaryButton")
-        self.new_btn.clicked.connect(lambda _checked=False: self.newTask.emit())
-        top.addWidget(self.new_btn)
-        layout.addLayout(top)
-
         self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(self._headers())
         # 所有字段统一单行：宽度不足时用省略号截断，悬浮仍可看到完整文本。
         self.table.setItemDelegate(_ElideItemDelegate(self.table))
+        # 输出目录路径通常很长：中间省略，保留盘符与末级目录名，避免只剩盘符。
+        self.table.setItemDelegateForColumn(
+            self.COL_OUTPUT_DIR,
+            _ElideItemDelegate(self.table, Qt.TextElideMode.ElideMiddle),
+        )
         header = self.table.horizontalHeader()
         for column, width in (
             (self.COL_CREATED, 148), (self.COL_STATUS, 76), (self.COL_FREQ, 76),
-            (self.COL_CHANNEL, 120), (self.COL_CONTENT, 150), (self.COL_TIME, 200),
-            (self.COL_OUTPUT_DIR, 190),
+            (self.COL_CHANNEL, 120), (self.COL_CONTENT, 150), (self.COL_TIME, 180),
+            (self.COL_OUTPUT_DIR, 180),
         ):
             self.table.setColumnWidth(column, m.s(width))
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
@@ -595,6 +594,12 @@ class RecordTasksDialog(QDialog):
             button.clicked.connect(handler)
             setattr(self, attr, button)
             actions.addWidget(button)
+        # 新建任务按钮移到「打开目录」右侧，间隔 50px；关闭按钮仍靠最右。
+        actions.addSpacing(m.s(50))
+        self.new_btn = compact_button(QPushButton(tr("新建录制任务")), m)
+        self.new_btn.setObjectName("primaryButton")
+        self.new_btn.clicked.connect(lambda _checked=False: self.newTask.emit())
+        actions.addWidget(self.new_btn)
         self.close_btn = compact_button(QPushButton(tr("关闭")), m)
         self.close_btn.clicked.connect(self.reject)
         actions.addStretch(1)
@@ -712,7 +717,10 @@ class RecordTasksDialog(QDialog):
         recording = task is not None and task.status == TaskStatus.RECORDING.value
         self.stop_btn.setEnabled(recording)
         self.cancel_btn.setEnabled(task is not None)
-        self.edit_btn.setEnabled(task is not None)
+        # 已完成的任务不再允许编辑，避免改动历史录制记录。
+        self.edit_btn.setEnabled(
+            task is not None and task.status != TaskStatus.COMPLETED.value
+        )
         self.delete_btn.setEnabled(task is not None)
         self.open_file_btn.setEnabled(task is not None and bool(task.output))
         # 等待中/已完成任务可能还没有输出文件，仍允许打开其录制目录。

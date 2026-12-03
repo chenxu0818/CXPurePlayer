@@ -286,6 +286,11 @@ QHeaderView::section {{
     background: @panel_alt@; color: @text_soft@; border: none;
     border-bottom: 1px solid @border@; padding: @pad0@px @pad@px; font-weight: 600;
 }}
+/* 表格左上角角标与水平表头使用同一底色，避免出现白色块。 */
+QTableWidget QTableCornerButton::section {{
+    background: @panel_alt@; border: none;
+    border-bottom: 1px solid @border@;
+}}
 QProgressBar {{
     background: @input@; border: 1px solid @border@; border-radius: @r8@px;
     height: @progressh@px; text-align: center; color: @text@;

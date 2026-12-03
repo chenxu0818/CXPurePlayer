@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import inspect
 
-from PySide6.QtWidgets import QAbstractItemView, QApplication
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QHeaderView
 
 from app.core.models import RecordTask, TaskStatus
 from app.core.theme import build_stylesheet
@@ -45,9 +46,17 @@ def test_record_table_single_selection_and_split_output(app: QApplication, metri
     assert dlg.table.verticalHeader().defaultSectionSize() == metrics.s(30)
     assert "\\n" not in dlg.table.item(0, dlg.COL_TIME).text()
     assert dlg.table.itemDelegate() is not None
+    # 输出目录过宽时中间省略，保留盘符与末级目录名；其余字段仍为右侧省略。
+    dir_delegate = dlg.table.itemDelegateForColumn(dlg.COL_OUTPUT_DIR)
+    assert dir_delegate.mode == Qt.TextElideMode.ElideMiddle
+    assert dlg.table.itemDelegate().mode == Qt.TextElideMode.ElideRight
 
+    # 已完成任务不可编辑；其他状态可编辑。
+    dlg.table.selectRow(0)
+    assert not dlg.edit_btn.isEnabled()
     dlg.table.selectRow(1)
     assert dlg.selected_task_ids() == ["t2"]
+    assert dlg.edit_btn.isEnabled()
     # 等待/无输出文件任务同样可以打开目录
     assert dlg.open_dir_btn.isEnabled()
     emitted: list[str] = []
@@ -87,18 +96,54 @@ def test_tasks_dialog_fixed_size_matches_player_width(app: QApplication, metrics
     assert dlg.minimumSize() == dlg.maximumSize()
     assert dlg.minimumWidth() == dlg.maximumWidth() == metrics.s(1180)
     assert dlg.minimumHeight() == dlg.maximumHeight() == metrics.s(540)
-    # 时间区间、输出目录、输出文件缩减；其余字段列宽不变。
+    # 时间区间与输出目录均为 180，其余五列不变，多出的宽度给输出文件。
     widths = {c: dlg.table.columnWidth(c) for c in range(dlg.table.columnCount())}
     assert widths[dlg.COL_CREATED] == metrics.s(148)
     assert widths[dlg.COL_STATUS] == metrics.s(76)
     assert widths[dlg.COL_FREQ] == metrics.s(76)
     assert widths[dlg.COL_CHANNEL] == metrics.s(120)
     assert widths[dlg.COL_CONTENT] == metrics.s(150)
-    assert widths[dlg.COL_TIME] == metrics.s(200)
-    assert widths[dlg.COL_OUTPUT_DIR] == metrics.s(190)
-    assert widths[dlg.COL_OUTPUT_FILE] < widths[dlg.COL_TIME]
+    assert widths[dlg.COL_TIME] == metrics.s(180)
+    assert widths[dlg.COL_OUTPUT_DIR] == metrics.s(180)
+    # 输出文件列吸收剩余宽度。
+    header = dlg.table.horizontalHeader()
+    assert header.sectionResizeMode(dlg.COL_OUTPUT_FILE) == QHeaderView.ResizeMode.Stretch
     # 播放器默认宽度同为 1180
     assert hasattr(MainWindow, "__init__")
+
+
+def test_new_button_moves_beside_open_dir(app: QApplication, metrics: Metrics) -> None:
+    dlg = RecordTasksDialog(metrics)
+    top = dlg.layout()
+    # 顶部不再有独立的按钮行：表格 + 底部操作行。
+    assert top.count() == 2
+    actions = top.itemAt(1).layout()
+    dir_index = next(
+        i for i in range(actions.count())
+        if actions.itemAt(i).widget() is dlg.open_dir_btn
+    )
+    spacer = actions.itemAt(dir_index + 1).spacerItem()
+    assert spacer is not None
+    assert spacer.sizeHint().width() == metrics.s(50)
+    assert actions.itemAt(dir_index + 2).widget() is dlg.new_btn
+    assert dlg.new_btn.objectName() == "primaryButton"
+
+
+def test_table_corner_matches_header_background(metrics: Metrics) -> None:
+    from app.core.theme import THEMES
+
+    import re
+
+    css = build_stylesheet("default", metrics)
+    panel_alt = THEMES["default"]["palette"]["panel_alt"]
+    corner = re.search(
+        r"QTableWidget QTableCornerButton::section\s*\{([^}]*)\}", css
+    )
+    assert corner is not None
+    assert f"background: {panel_alt}" in corner.group(1)
+    header = re.search(r"QHeaderView::section\s*\{([^}]*)\}", css)
+    assert header is not None
+    assert f"background: {panel_alt}" in header.group(1)
 
 
 def test_continuous_snapshot_default_interval(app: QApplication, metrics: Metrics) -> None:
