@@ -119,11 +119,11 @@ def test_tasks_dialog_fixed_size_matches_player_width(app: QApplication, metrics
     assert dlg.minimumSize() == dlg.maximumSize()
     assert dlg.minimumWidth() == dlg.maximumWidth() == metrics.s(1180)
     assert dlg.minimumHeight() == dlg.maximumHeight() == metrics.s(540)
-    # 时间区间与输出目录均为 180，其余五列不变，多出的宽度给输出文件。
+    # 时间区间与输出目录均为 180；v1.0.5 起频率列加宽 10px，输出文件列相应让出。
     widths = {c: dlg.table.columnWidth(c) for c in range(dlg.table.columnCount())}
     assert widths[dlg.COL_CREATED] == metrics.s(148)
     assert widths[dlg.COL_STATUS] == metrics.s(76)
-    assert widths[dlg.COL_FREQ] == metrics.s(76)
+    assert widths[dlg.COL_FREQ] == metrics.s(86)
     assert widths[dlg.COL_CHANNEL] == metrics.s(120)
     assert widths[dlg.COL_CONTENT] == metrics.s(150)
     assert widths[dlg.COL_TIME] == metrics.s(180)

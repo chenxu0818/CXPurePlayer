@@ -55,6 +55,11 @@ from .widget_utils import (
     set_window_icon, translate_standard_buttons,
 )
 
+# 拖入字幕文件走“添加字幕”分支，绝不作为媒体打开。
+# .sup 是蓝光盘 PGS 位图字幕，libmpv 可直接加载。
+SUBTITLE_EXTS = {".srt", ".ass", ".ssa", ".vtt", ".sup"}
+
+
 class SeekSlider(QSlider):
     """进度条：点击任意位置直接跳转，拖拽同样按绝对位置定位。"""
 
@@ -307,6 +312,7 @@ class MainWindow(QMainWindow):
         self.playlist: list[str] = []
         self._current_path = ""
         self._live = False
+        self._stopped = False  # 已按停止后不再视为“已打开视频”（拖入字幕据此忽略）
         self._position_observed = False  # 本次打开文件是否真正播放过（>1s）
         # 记忆播放位置：定时保存，避免播放中直接退出丢失进度
         self._position_timer = QTimer(self)
@@ -347,7 +353,14 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle(tr("应用名称"))
         set_window_icon(self)
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
+        # 无边框窗口默认没有 WS_MINIMIZEBOX / WS_SYSMENU，任务栏图标点击不会最小化。
+        # 保留 FramelessWindowHint 的自定义外观，同时补回系统菜单与最小化能力。
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.Window
+            | Qt.WindowType.WindowSystemMenuHint
+            | Qt.WindowType.WindowMinimizeButtonHint
+        )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
         self.setMinimumSize(self.metrics.s(880), self.metrics.s(560))
         self.resize(self.metrics.s(1180), self.metrics.s(720))
@@ -492,7 +505,11 @@ class MainWindow(QMainWindow):
         self.audio_menu = self._menu(menu, "音轨")
         self.audio_menu.addAction(self._action("添加外部音轨", self._add_audio))
         self.sub_menu = self._menu(menu, "字幕")
-        self.sub_menu.addAction(self._action("添加外部字幕", self._add_subtitle))
+        self.secondary_sub_menu = self._menu(self.sub_menu, "次级字幕")
+        self.secondary_sub_menu.aboutToShow.connect(self._refresh_track_checks)
+        self.sub_menu.addAction(self._action(
+            "添加外部字幕", lambda checked=False: self._add_subtitle()
+        ))
         self.sub_menu.addAction(self._action("关闭字幕", lambda checked=False: self.player.set_subtitle_track(-1)))
 
         menu = self._menu(menubar, "截图(&S)")
@@ -545,6 +562,7 @@ class MainWindow(QMainWindow):
         self.player.tracksChanged.connect(self._reprobe_current_info)
         self.audio_menu.aboutToShow.connect(self._refresh_track_checks)
         self.sub_menu.aboutToShow.connect(self._refresh_track_checks)
+        self.secondary_sub_menu.aboutToShow.connect(self._refresh_track_checks)
         self.player.videoSizeChanged.connect(self._on_video_size)
         self.player.fileLoaded.connect(self._on_file_loaded)
         self.player.playbackRestarted.connect(self._on_playback_restarted)
@@ -565,7 +583,7 @@ class MainWindow(QMainWindow):
         self.control.audio_codec.clicked.connect(self._show_properties)
         self.control.effects_btn.clicked.connect(self._toggle_osd)
 
-        self.player_widget.filesDropped.connect(self._open_paths)
+        self.player_widget.filesDropped.connect(self._on_files_dropped)
         self.player_widget.doubleClicked.connect(self._toggle_play)
         self.player_widget.wheelVolume.connect(
             lambda delta: self.player.set_volume(self.player.state.volume + delta)
@@ -807,6 +825,31 @@ class MainWindow(QMainWindow):
                 result.append(path)
         return result
 
+    def _on_files_dropped(self, paths: list[str]) -> None:
+        """视频区拖放：视频照常打开；字幕仅在已有视频时添加，否则整体忽略。"""
+        if not paths:
+            return
+        videos: list[str] = []
+        subtitles: list[str] = []
+        for path in paths:
+            if os.path.splitext(path)[1].lower() in SUBTITLE_EXTS:
+                subtitles.append(path)
+            else:
+                videos.append(path)
+        # 同批拖入视频与字幕时，先切到新视频，再把字幕挂到新视频上。
+        if videos:
+            self._open_paths(videos)
+            for path in subtitles:
+                self.player.add_external_subtitle(path)
+            return
+        if not subtitles:
+            return
+        if self._has_media() and not self._stopped:
+            for path in subtitles:
+                self.player.add_external_subtitle(path)
+            self._update_status(tr("已添加字幕"))
+        # 没有打开视频时直接忽略字幕拖拽：不打开媒体、不新开窗口。
+
     def _open_paths(self, paths: list[str], play: bool | None = True) -> None:
         if not paths:
             return
@@ -865,6 +908,7 @@ class MainWindow(QMainWindow):
                 log_info(f"[记忆位置] 恢复 {os.path.basename(path)} 到 {start_pos:.1f}s")
         self._position_observed = False
         self._live = False
+        self._stopped = False
         self._current_path = path
         self.player_widget.set_has_media(True)
         self.control.set_has_media(True)
@@ -880,6 +924,7 @@ class MainWindow(QMainWindow):
         self._save_playback_position()
         self._position_observed = False
         self._live = True
+        self._stopped = False
         self._current_path = channel.url
         self.player_widget.set_has_media(True)
         self.control.set_has_media(True)
@@ -901,6 +946,7 @@ class MainWindow(QMainWindow):
     def _stop(self) -> None:
         self._save_playback_position()
         self.player.stop()
+        self._stopped = True
         self.control.set_has_media(False)
         self.control.set_time(0, 0)
         self.title_bar.set_media_name("")
@@ -948,6 +994,13 @@ class MainWindow(QMainWindow):
 
     def _on_scrub_finished(self) -> None:
         self._scrubbing_active = False
+        if not self._has_media() or self.player.state.duration <= 0:
+            # 未打开媒体 / 已停止 / 时长未知时点击进度条，不向 mpv 发送 seek。
+            self.progress.blockSignals(True)
+            self.progress.setRange(0, 1)
+            self.progress.setValue(0)
+            self.progress.blockSignals(False)
+            return
         if self._live:
             self.progress.setValue(0)
             return
@@ -1010,6 +1063,8 @@ class MainWindow(QMainWindow):
 
     def _on_file_loaded(self, path: str) -> None:
         self.progress.set_chapters([], 0)
+        # 每次加载新文件都重置字幕默认：主字幕第一条，次级字幕关闭。
+        self.player.select_default_subtitle()
         if path and not self._live:
             self._current_path = path
             self.title_bar.set_media_name(os.path.basename(path))
@@ -1168,6 +1223,32 @@ class MainWindow(QMainWindow):
             sub_group.addAction(act)
             self.sub_menu.addAction(act)
         self.sub_menu.addSeparator()
+        # 次级字幕：复用同一批字幕轨道，由 libmpv 渲染在视频上方。
+        self.secondary_sub_menu = self._menu(self.sub_menu, "次级字幕")
+        secondary_group = QActionGroup(self.secondary_sub_menu)
+        secondary_group.setExclusive(True)
+        disable_secondary = self._action(
+            "关闭次级字幕",
+            lambda checked=False: self.player.set_secondary_subtitle_track(0),
+            checkable=True,
+        )
+        disable_secondary.setProperty("secondary_track_id", 0)
+        secondary_group.addAction(disable_secondary)
+        self.secondary_sub_menu.addAction(disable_secondary)
+        for track in tracks.get("sub", []):
+            act = self._action(
+                track.label(),
+                lambda checked=False, index=track.index: self.player.set_secondary_subtitle_track(index),
+                checkable=True,
+            )
+            act.setProperty("secondary_track_id", track.index)
+            secondary_group.addAction(act)
+            self.secondary_sub_menu.addAction(act)
+        self.secondary_sub_menu.addSeparator()
+        self.secondary_sub_menu.addAction(self._action(
+            "添加外部次级字幕", lambda checked=False: self._add_subtitle(secondary=True)
+        ))
+        self.sub_menu.addSeparator()
         self.sub_menu.addAction(self._action("添加外部字幕", lambda checked=False: self._add_subtitle()))
         # 立即刷新选中态；菜单展开时再刷新一次以反映播放器内部切换。
         self._refresh_track_checks()
@@ -1207,6 +1288,22 @@ class MainWindow(QMainWindow):
                     act.setChecked(True)
                     break
 
+        cur_secondary = self.player.current_secondary_subtitle_track()
+        found_secondary = False
+        for act in self.secondary_sub_menu.actions():
+            if not act.isCheckable():
+                continue
+            track_id = int(act.property("secondary_track_id") or 0)
+            checked = track_id == cur_secondary
+            if checked:
+                found_secondary = True
+            act.setChecked(checked)
+        if not found_secondary:
+            for act in self.secondary_sub_menu.actions():
+                if act.isCheckable() and int(act.property("secondary_track_id") or 0) == 0:
+                    act.setChecked(True)
+                    break
+
     # ---------- 轨道 / 截图 ----------
     def _add_audio(self) -> None:
         paths, _ = get_open_files(
@@ -1218,15 +1315,16 @@ class MainWindow(QMainWindow):
         if path:
             self.player.add_external_audio(path)
 
-    def _add_subtitle(self) -> None:
+    def _add_subtitle(self, secondary: bool = False) -> None:
+        title = "添加外部次级字幕" if secondary else "添加外部字幕"
         paths, _ = get_open_files(
-            self, tr("添加外部字幕"), "",
-            tr("字幕 (*.srt *.ass *.ssa *.vtt);;所有文件 (*.*)"),
+            self, tr(title), "",
+            tr("字幕 (*.srt *.ass *.ssa *.vtt *.sup);;所有文件 (*.*)"),
             self.metrics,
         )
         path = paths[0] if paths else ""
         if path:
-            self.player.add_external_subtitle(path)
+            self.player.add_external_subtitle(path, secondary=secondary)
 
     def _single_snapshot(self) -> None:
         from ..core.screenshot import _stamp, single_snapshot

@@ -33,6 +33,9 @@ def mpv_init_options(wid: int, vo: str = "gpu") -> dict:
         "osd_level": 0,
         "keep_open": "no",
         "force_window": "no",
+        # 次级字幕默认关闭；secondary-sub-pos=0 让它显示在视频上方。
+        "secondary_sid": "no",
+        "secondary_sub_pos": 0,
         "terminal": False,
         "msg_level": "all=warn",
     }
@@ -421,6 +424,11 @@ class MpvPlayer(QObject):
             except Exception:
                 pass
             self._mpv.play(path)
+            # 次级字幕选择是全局选项，换片时显式关闭，避免沿用上一部片的轨道号。
+            try:
+                self._mpv.command("set", "secondary-sid", "no")
+            except Exception:
+                pass
             if start_pos > 0:
                 log_info(f"[内核] 从 {start_pos:.1f}s 续播: {path}")
             else:
@@ -445,11 +453,15 @@ class MpvPlayer(QObject):
             try:
                 self._mpv.command("stop")
                 self._state.time_pos = 0.0
+                self._state.duration = 0.0
                 self.timeChanged.emit(0.0, 0.0)
             except Exception as exc:
                 self.errorOccurred.emit(str(exc))
 
     def seek(self, seconds: float, absolute: bool = True) -> None:
+        # 没有已加载媒体或时长未知时，mpv 的 seek 命令会返回命令错误。
+        if not self._state.path or self._state.duration <= 0:
+            return
         if self._available and self._mpv is not None:
             try:
                 mode = "absolute" if absolute else "relative"
@@ -503,6 +515,43 @@ class MpvPlayer(QObject):
             except Exception as exc:
                 log_error(f"[轨道] 设置字幕失败 sid={value}: {exc}")
 
+    def set_secondary_subtitle_track(self, track_id: int) -> None:
+        """设置次级字幕；libmpv 会把次级字幕渲染在视频上方。"""
+        if self._available and self._mpv is not None:
+            value = self._track_value(track_id)
+            try:
+                self._mpv.command("set", "secondary-sid", value)
+                log_info(f"[轨道] 设置次级字幕: {track_id} -> secondary-sid={value}")
+            except Exception as exc:
+                log_error(f"[轨道] 设置次级字幕失败 secondary-sid={value}: {exc}")
+
+    def select_default_subtitle(self) -> None:
+        """新文件加载后的字幕默认值：主字幕选第一条，次级字幕保持关闭。
+
+        只在 file-loaded 时调用：播放中手动添加外挂字幕不会触发本方法，
+        因此不会把用户刚选好的字幕重新覆盖回第一条。
+        """
+        if not self._available or self._mpv is None:
+            return
+        first_id = None
+        try:
+            # python-mpv 的 get_property("track-list") 在部分版本会报属性不存在，
+            # 统一走 property() 的属性访问封装（track-list -> track_list）。
+            items = self.property("track-list", []) or []
+            for item in items:
+                if str(item.get("type", "")) == "sub":
+                    first_id = item.get("id")
+                    break
+        except Exception as exc:
+            log_error(f"[轨道] 读取字幕轨道列表失败: {exc}")
+        try:
+            value = self._track_value(first_id) if first_id is not None else "no"
+            self._mpv.command("set", "sid", value)
+            self._mpv.command("set", "secondary-sid", "no")
+            log_info(f"[轨道] 默认字幕: sid={value}，次级字幕关闭")
+        except Exception as exc:
+            log_error(f"[轨道] 设置默认字幕失败: {exc}")
+
     @staticmethod
     def _normalize_track_id(value) -> int:
         """把 mpv 的 aid/sid 原始值归一化为菜单可用的轨道 id；禁用返回 0。"""
@@ -538,6 +587,18 @@ class MpvPlayer(QObject):
                 return 0
         return 0
 
+    def current_secondary_subtitle_track(self) -> int:
+        """当前选中的次级字幕 id，0 表示关闭。"""
+        if self._available and self._mpv is not None:
+            try:
+                # python-mpv 的 get_property("secondary-sid") 会报属性不存在，
+                # 与 track-list 一样走属性访问封装。
+                value = self.property("secondary-sid")
+                return self._normalize_track_id(value)
+            except Exception:
+                return 0
+        return 0
+
     def add_external_audio(self, path: str) -> None:
         if self._available and self._mpv is not None:
             info = TrackInfo(
@@ -550,7 +611,8 @@ class MpvPlayer(QObject):
             self._external_audio_index += 1
             log_info(f"添加外部音轨：{path}")
 
-    def add_external_subtitle(self, path: str, encoding: str = "auto") -> None:
+    def add_external_subtitle(self, path: str, encoding: str = "auto",
+                              secondary: bool = False) -> None:
         if self._available and self._mpv is not None:
             info = TrackInfo(
                 index=self._external_sub_index, track_type="sub",
@@ -558,12 +620,26 @@ class MpvPlayer(QObject):
                 title=os.path.basename(path), external=True, path=path,
             )
             self._external_sub.append(info)
+            previous_sid = self.current_subtitle_track() if secondary else 0
+            # 必须用 select：本机 mpv 0.42 的 auto 只把轨道加入列表，不会选中，
+            # 用户添加外挂字幕（含 PGS .sup）后会看不到字幕。
+            args = [path, "select", os.path.basename(path)]
             if encoding and encoding != "auto":
-                self._mpv.command("sub-add", path, "auto", os.path.basename(path), encoding)
-            else:
-                self._mpv.command("sub-add", path, "auto", os.path.basename(path))
+                args.append(encoding)
+            try:
+                self._mpv.command("sub-add", *args)
+            except Exception as exc:
+                self.errorOccurred.emit(str(exc))
+                return
+            if secondary:
+                # sub-add select 会临时把新轨道设为主字幕，恢复原主字幕后
+                # 再把新轨道设为次级字幕，保证两路字幕互不干扰。
+                new_sid = self.current_subtitle_track()
+                self.set_subtitle_track(previous_sid)
+                if new_sid:
+                    self.set_secondary_subtitle_track(new_sid)
             self._external_sub_index += 1
-            log_info(f"添加外部字幕：{path}")
+            log_info(f"{'添加外部次级字幕' if secondary else '添加外部字幕'}：{path}")
 
     def remove_external(self, info: TrackInfo) -> None:
         if self._available and self._mpv is not None:

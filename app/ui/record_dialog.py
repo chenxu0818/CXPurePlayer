@@ -559,7 +559,7 @@ class RecordTasksDialog(QDialog):
         self.table.setItemDelegate(_ElideItemDelegate(self.table))
         header = self.table.horizontalHeader()
         for column, width in (
-            (self.COL_CREATED, 148), (self.COL_STATUS, 76), (self.COL_FREQ, 76),
+            (self.COL_CREATED, 148), (self.COL_STATUS, 76), (self.COL_FREQ, 86),
             (self.COL_CHANNEL, 120), (self.COL_CONTENT, 150), (self.COL_TIME, 180),
             (self.COL_OUTPUT_DIR, 180),
         ):
