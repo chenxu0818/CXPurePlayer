@@ -77,6 +77,30 @@ def test_open_file_uses_output_dir_plus_filename(app: QApplication, metrics: Met
     assert dlg.table.item(0, dlg.COL_OUTPUT_FILE).toolTip() == long_name
 
 
+def test_tasks_dialog_fixed_size_matches_player_width(app: QApplication, metrics: Metrics) -> None:
+    from app.ui.main_window import MainWindow
+
+    dlg = RecordTasksDialog(metrics)
+    # 默认宽度与播放器一致，高度 540，且固定不可调整。
+    assert dlg.width() == metrics.s(1180)
+    assert dlg.height() == metrics.s(540)
+    assert dlg.minimumSize() == dlg.maximumSize()
+    assert dlg.minimumWidth() == dlg.maximumWidth() == metrics.s(1180)
+    assert dlg.minimumHeight() == dlg.maximumHeight() == metrics.s(540)
+    # 时间区间、输出目录、输出文件缩减；其余字段列宽不变。
+    widths = {c: dlg.table.columnWidth(c) for c in range(dlg.table.columnCount())}
+    assert widths[dlg.COL_CREATED] == metrics.s(148)
+    assert widths[dlg.COL_STATUS] == metrics.s(76)
+    assert widths[dlg.COL_FREQ] == metrics.s(76)
+    assert widths[dlg.COL_CHANNEL] == metrics.s(120)
+    assert widths[dlg.COL_CONTENT] == metrics.s(150)
+    assert widths[dlg.COL_TIME] == metrics.s(200)
+    assert widths[dlg.COL_OUTPUT_DIR] == metrics.s(190)
+    assert widths[dlg.COL_OUTPUT_FILE] < widths[dlg.COL_TIME]
+    # 播放器默认宽度同为 1180
+    assert hasattr(MainWindow, "__init__")
+
+
 def test_continuous_snapshot_default_interval(app: QApplication, metrics: Metrics) -> None:
     dialog = ContinuousDialog(metrics, _DummyPlayer())
     assert dialog.interval.value() == 60

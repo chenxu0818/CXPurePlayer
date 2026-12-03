@@ -540,9 +540,9 @@ class RecordTasksDialog(QDialog):
         self._tasks: list[RecordTask] = []
         self.setWindowTitle(tr("录制任务"))
         set_window_icon(self)
-        # 所有字段单行显示，宽度不足时以省略号截断；窗口尺寸保持宽裕以尽量显示更多内容。
-        self.setMinimumSize(metrics.s(1120), metrics.s(400))
-        self.resize(metrics.s(1300), metrics.s(440))
+        # 默认宽度与播放器主窗口一致（1180），高度 540；固定尺寸不可调整。
+        # 所有字段单行显示，宽度不足时以省略号截断。
+        self.setFixedSize(metrics.s(1180), metrics.s(540))
         self._build()
         self.retranslate()
 
@@ -565,8 +565,8 @@ class RecordTasksDialog(QDialog):
         header = self.table.horizontalHeader()
         for column, width in (
             (self.COL_CREATED, 148), (self.COL_STATUS, 76), (self.COL_FREQ, 76),
-            (self.COL_CHANNEL, 120), (self.COL_CONTENT, 150), (self.COL_TIME, 240),
-            (self.COL_OUTPUT_DIR, 230),
+            (self.COL_CHANNEL, 120), (self.COL_CONTENT, 150), (self.COL_TIME, 200),
+            (self.COL_OUTPUT_DIR, 190),
         ):
             self.table.setColumnWidth(column, m.s(width))
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
