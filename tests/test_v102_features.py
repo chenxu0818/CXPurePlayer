@@ -336,9 +336,9 @@ def test_task_table_tooltips() -> None:
     dlg.set_tasks([task])
     expected = {
         "录制内容": (dlg.COL_CONTENT, content),
-        "时间区间": (dlg.COL_TIME, f"{task.start_time}\n→ {task.end_time}"),
+        "时间区间": (dlg.COL_TIME, f"{task.start_time} → {task.end_time}"),
         "输出目录": (dlg.COL_OUTPUT_DIR, os.path.dirname(output)),
-        "输出文件": (dlg.COL_OUTPUT_FILE, output),
+        "输出文件": (dlg.COL_OUTPUT_FILE, os.path.basename(output)),
     }
     for name, (column, text) in expected.items():
         item = dlg.table.item(0, column)

@@ -1,214 +1,214 @@
-# CXPurePlayer v1.0.3
+# CXPurePlayer v1.0.4
 
-本地视频播放器 + IPTV 播放器。基于 PySide6 与 libmpv，科技 / 现代 / 互联网风格界面；Windows 提供单文件 EXE，macOS 提供 `.app` / DMG，开箱即用。
+English · [简体中文](README.zh-CN.md)
 
-> **v1.0.0 基线功能已全部交付，v1.0.1 为交互增强版，v1.0.2 新增循环录制（单次/每日/每周/自定义）与全音轨录制，v1.0.3 新增 macOS 11+ 支持（Apple Silicon / Intel）。** 本 README 仅描述当前已实现能力；字幕样式、截图格式输出等 P1 增强，以及画中画、EPG、在线拉取列表等远期项，均不属于当前版本范围。
+A local video player and IPTV player built on PySide6 and libmpv, with a modern, tech-style interface. Windows ships as a single-file EXE; macOS 11+ builds are available for Apple Silicon and Intel. Ready to run out of the box.
 
-## 功能特性
+> **macOS note:** Starting with v1.0.4, macOS is no longer maintained. The v1.0.3 macOS DMGs (Apple Silicon and Intel) remain published and usable; ongoing fixes and new features are Windows-only. Windows configuration and data are still written next to the EXE, so existing v1.0.2/v1.0.3 usage is unchanged.
 
-### 已实现（v1.0.0 基线 + v1.0.1 / v1.0.2 / v1.0.3 增强）
+## Features
 
-- 本地播放：播放 / 暂停 / 停止 / 进度定位 / 全屏 / 静音与音量调节，支持 8 档倍速；倍速在标题栏右上角以实际档位徽标展示（如「0.75x」「1.0x」「1.25x」），点击即选即生效。
-- 文件打开：菜单 `Ctrl+O`、拖放文件到视频区、命令行参数，以及右键「打开方式」或双击关联文件均可打开本地视频。
-- 记忆播放位置：开启后在 `settings.ini` 中按文件分别保存进度，重新打开自动续播，播完自动清除，超过 30 天未再播放的记录自动清理。
-- 轨道与字幕：内置音轨 / 字幕切换并带选中标识，支持添加外部音轨与外挂字幕（含编码选择）。
-- 属性信息：分节式文本（General / Video / Audio / 字幕 / 章节），字段直接取自 libmpv，可一键复制；`Tab` 可唤出播放 / 视频 / 音频合并单页信息 OSD，支持滚动查看。
-- 截图：单张截图、源图 N×M 缩略图拼接、连续截图（默认 5 张）；统一输出源分辨率 PNG，文件名带视频名前缀与截图时间戳。
-- IPTV：本地 m3u / m3u8 导入导出、频道增删改、频道树管理，支持临时播放 IPTV 频道 URL；IPTV 页只保留频道管理，导入 / 导出为图标按钮（悬浮显示文字），编辑 / 删除按钮中英文等宽。
-- 录制：菜单 `IPTV → 新建录制任务` / `IPTV → 显示录制任务` 可新建或查看任务（独立任务窗口，不在右侧抽屉内）；新建时电视台从已导入频道下拉选择，支持定时并发录制多个频道、同源 / TS / MP4 / MKV 封装选择（只换封装、不重编码）、停止 / 取消、断流重试与重启后任务恢复。
-- 主题与语言：7 套主题、简体中文 / 繁体中文 / English，切换后主窗口及各弹窗、抽屉即时同步；播放列表抽屉与列表宽度不随语言文案长短变化。
-- 分辨率自适应：覆盖 720p ~ 6K 与系统 DPI 100%–200%，支持自动档与手动覆盖（80%–200%）；缩放只影响界面，不改变视频、截图和录制输出。
-- 无边框窗口：标题栏、视频区和控制栏空白处可拖动移动；四边四角可拖动缩放，打开视频后自动锁定画面比例并保持视频区无黑边；打开视频按物理像素 1:1 适配窗口，2560×1440 / 125% 缩放下播放 1920×1080 视频不会误最大化；底部控制栏高度为原基准的 70%。
-- 全屏交互：进入全屏后标题栏与底部控制栏自动隐藏，鼠标移到上 / 下边缘时对应栏滑入，离开后滑出，视频画面尺寸不变；从最大化进入全屏后，`Enter`、`Esc` 或右上角按钮均可恢复原窗口状态；全屏 `Space` 仍可播放 / 暂停，`←` / `→` 仍可快退 / 快进；全屏中打开播放列表不遮挡底部列表按钮、可再次点击收缩。
-- 日志：常规日志 `log/yyyy-MM-dd.log` 与录制日志 `log/yyyy-MM-dd-record.log` 分离，各自自动清理 30 天前文件。
-- 录制任务选择（v1.0.1）：点击任务行即选中、再次点击取消；未勾选时取消 / 编辑 / 删除 / 打开文件 / 打开目录均禁用；多选时禁用编辑，打开目录仅在所有选中任务输出文件处于同一目录时可用。
-- 文件对话框（v1.0.1）：打开 / 保存 / 目录选择对话框左侧导航在「我的电脑 / 用户」之外新增「桌面」快捷项。
-- 开机自启动（v1.0.1）：设置页新增「开机自启动」，通过当前用户注册表 Run 项实现，可随时开启 / 关闭。
-- 打开即列同目录视频（v1.0.1）：打开一个本地视频时，播放列表自动载入该文件所在文件夹下的全部视频。
-- 鼠标全屏（v1.0.1）：仅左键双击视频区进入全屏，右键不再触发全屏。
-- 循环录制（v1.0.2）：新建录制任务支持频率「单次 / 每日 / 每周 / 自定义」——单次为指定日期时段；每日按起止时刻每天循环；每周可选周一至周日多天并设起止时刻；自定义可选最多 5 个日期并设起止时刻。循环任务完成一次后自动顺延下一次，输出文件名带执行序号。
-- 二级频道选择（v1.0.2）：新建录制任务的电视台改为「分组 → 频道」两级下拉，参考 IPTV 频道树分组结构。
-- 全音轨录制（v1.0.2）：录制优先调用系统 ffmpeg（若可用）以 `-map 0 -c copy` 整流复制，完整保留双音轨 / 多音视频流（如 mp2 + ac3）；无 ffmpeg 时自动回退 libmpv `stream-record`。ffmpeg 为可选外部工具，不随包。
-- 控制栏守卫（v1.0.2）：未打开视频时播放 / 停止 / 快进 / 快退按钮置灰禁用，菜单与快捷键同步拦截空操作，不再报错。
-- 磁盘空间（v1.0.2）：新建录制任务的剩余空间提示由 MB 改为 GB 显示。
-- 跨平台（v1.0.3）：macOS 11+ 支持 Apple Silicon（arm64）与 Intel（x86_64），中文界面自动使用苹方字体；Windows 继续使用微软雅黑，且用户数据仍写在 EXE 同目录，不影响既有使用习惯。
-- macOS 数据与合规（v1.0.3）：macOS 包内配置、录制、日志写入 `~/Library/Application Support/CXPurePlayer`，安装包内置 LGPL libmpv 动态库、依赖库与许可证文本；Windows 专属的「开机自启动」在 macOS 下自动隐藏。
+### Implemented (v1.0.0 baseline + v1.0.1 / v1.0.2 / v1.0.3 / v1.0.4)
 
-### 待实现（P1 增强）
+- Local playback: play / pause / stop / seeking / fullscreen / mute and volume, with 8 speed steps. The current speed is shown as a badge in the top-right of the title bar (for example `0.75x`, `1.0x`, `1.25x`); click it to switch instantly.
+- Open files: `Ctrl+O`, drag and drop onto the video area, command-line arguments, and Windows file association (right-click Open With or double-click an associated file).
+- Resume position: optionally saves progress per file in `settings.ini`, resumes automatically, clears on completion, and discards records older than 30 days.
+- Tracks and subtitles: built-in audio / subtitle switching with selection markers, plus external audio tracks and subtitle files (with encoding selection).
+- Properties: sectioned text (General / Video / Audio / Subtitles / Chapters) read directly from libmpv, copyable with one click. `Tab` opens a combined playback / video / audio info OSD that can be scrolled.
+- Screenshots: single frame, source-resolution N×M thumbnail grid, and continuous capture (default 60-second interval, 5 frames). All output PNG at source resolution, with the video name prefix and a timestamp.
+- IPTV: local m3u / m3u8 import and export, channel add / edit / remove, channel tree management, and temporary playback of a channel URL. The IPTV page keeps only channel management; import and export are icon buttons with tooltips.
+- Recording: `IPTV → New Recording Task` / `IPTV → Show Recording Tasks` creates and lists tasks in a separate window. Channels are chosen from imported channels. Supports concurrent timed recording of multiple channels, source / TS / MP4 / MKV container selection (remux only, no re-encode), stop / cancel, stream retry, and task recovery after restart.
+- Theme and language: 7 themes and Simplified Chinese / Traditional Chinese / English. Switching updates the main window, dialogs, and drawers immediately; list widths stay stable across languages.
+- Resolution adaptive: covers 720p to 6K and system DPI 100%–200%, with an automatic tier and manual override (80%–200%). Scaling affects only the UI, not video, screenshots, or recording output.
+- Frameless window: the title bar, video area, and empty control-bar areas can be dragged to move; all four edges and corners can be dragged to resize. After opening a video the aspect ratio is locked and the video area fills without black bars. The bottom control bar is 70% of the original height.
+- Fullscreen: the title bar and control bar hide automatically and slide in from the top / bottom edges on mouse hover, then slide out. `Enter`, `Esc`, or the top-right button restores the previous window state. `Space` still toggles playback and `←` / `→` still seek while fullscreen. The playlist floats on the right above the control bar and can be collapsed again.
+- Logs: general logs `log/yyyy-MM-dd.log` and recording logs `log/yyyy-MM-dd-record.log` are separate and auto-clean files older than 30 days.
+- Recording task selection (v1.0.1): click a row to select, click again to deselect; buttons are enabled by the current selection; editing is limited to one task, and Open Folder is available on all tasks.
+- File dialogs (v1.0.1): the left navigation of open / save / folder dialogs adds a Desktop shortcut.
+- Start on boot (v1.0.1): a Settings-page option backed by the current-user registry Run key.
+- Open-with-directory list (v1.0.1): opening a local video loads all videos in the same folder into the playlist.
+- Mouse fullscreen (v1.0.1, changed in v1.0.4): double-click on the video area now toggles play / pause; fullscreen remains available via `F11` and the menu.
+- Scheduled recording (v1.0.2): frequency Once / Daily / Weekly / Custom. Once uses a concrete date and time; Daily repeats at a start / end time each day; Weekly picks multiple weekdays; Custom picks up to 5 dates. Recurring tasks roll forward automatically and output names include an execution index.
+- Two-level channel selection (v1.0.2): the recording task channel picker is now Group → Channel.
+- All-audio-track recording (v1.0.2): prefers a system ffmpeg with `-map 0 -c copy` to preserve every audio / video stream, and falls back to libmpv `stream-record` when ffmpeg is unavailable. ffmpeg is optional and not bundled.
+- Control-bar guards (v1.0.2): playback buttons are disabled when no media is open, and menus / shortcuts ignore empty actions.
+- Disk space (v1.0.2): the free-space hint in the recording dialog is shown in GB.
+- Cross-platform (v1.0.3): macOS 11+ support for Apple Silicon (arm64) and Intel (x86_64), PingFang font on macOS, Microsoft YaHei on Windows. Windows data stays next to the EXE.
+- macOS data and compliance (v1.0.3): the macOS build writes config, recordings, and logs to `~/Library/Application Support/CXPurePlayer` and bundles the LGPL libmpv runtime and licenses. Windows-only Start on Boot is hidden on macOS.
+- Task list refresh (v1.0.4): all fields render on a single line with an ellipsis when too wide; Output is split into Output Folder and Output File (file name only); Open Folder works for every task; Open File joins the output folder and file name.
+- Continuous capture interval (v1.0.4): the default interval changed from 1 second to 60 seconds.
+- Slider handles (v1.0.4): the seek bar and volume bar use small round handles instead of large squares.
 
-- 音画同步、字幕样式。
-- 最近文件与播放列表持久化、窗口置顶与自定义画面比例设置。
-- 立即录制、录制二次确认、频道排序与禁用切换。
-- 外挂轨道移除与字幕编码 UI。
-- 截图格式输出与 JPG 质量（当前统一输出 PNG，设置中的格式选项为占位项，暂不生效）。
-- OSD 自动隐藏、混合 DPI 多屏自动跟随、关于对话框版本详情。
+### Planned (P1)
 
-### 待实现（远期目标）
+- A/V sync, subtitle styling.
+- Recent files and playlist persistence, always-on-top, custom aspect ratio.
+- Instant recording, recording confirmation, channel sorting and enable / disable toggles.
+- External track removal and subtitle encoding UI.
+- Screenshot format output and JPG quality (currently all screenshots are PNG; the format option is a placeholder).
+- OSD auto-hide, mixed-DPI multi-monitor follow, About dialog version details.
 
-- 画中画、睡眠定时、自动下一集。
-- 通用 URL 流、EPG / 节目回看、在线拉取 m3u8 列表。
+### Planned (long term)
 
-## 下载与安装
+- Picture-in-picture, sleep timer, auto-next episode.
+- Generic URL streams, EPG / catch-up, online m3u8 list fetching.
 
-当前版本：**v1.0.3**。提供 Windows x64 单文件 EXE，以及 macOS 11+ 的 Apple Silicon / Intel DMG。
+## Download and install
 
-| 平台 | 文件 | 说明 |
+Current version: **v1.0.4**. A Windows x64 single-file EXE is provided. The v1.0.3 macOS DMGs remain published but are no longer maintained.
+
+| Platform | File | Notes |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | `CXPurePlayer-v1.0.3-win-x64.exe` | 单文件 EXE，无需安装，内置 LGPL 版 libmpv 与 Qt 运行时 |
-| macOS 11+ Apple Silicon | `CXPurePlayer-v1.0.3-macos-arm64.dmg` | 拖入「应用程序」即可；内置 LGPL libmpv 2.dylib 及依赖 |
-| macOS 11+ Intel | `CXPurePlayer-v1.0.3-macos-x86_64.dmg` | 拖入「应用程序」即可；内置 LGPL libmpv 2.dylib 及依赖 |
+| Windows 10 / 11 x64 | `CXPurePlayer-v1.0.4-win-x64.exe` | Single-file EXE, no install needed, bundles LGPL libmpv and Qt runtime |
+| macOS 11+ Apple Silicon | `CXPurePlayer-v1.0.3-macos-arm64.dmg` | v1.0.3 only, no further maintenance |
+| macOS 11+ Intel | `CXPurePlayer-v1.0.3-macos-x86_64.dmg` | v1.0.3 only, no further maintenance |
 
-- Windows 直接双击运行即可；配置与数据仍写在 EXE 同目录：`settings.ini`、`channels.json`、`recordings.json`、`record/`，与 v1.0.2 使用习惯一致。
-- macOS 打开 DMG 后将应用拖入「应用程序」；配置、录制与日志写入 `~/Library/Application Support/CXPurePlayer`。应用仅做 ad-hoc 签名、未做 Apple 公证，首次打开如被系统拦截，请在「访达」中右键应用选择「打开」。
-- 发布包不需要额外安装 FFmpeg / ffprobe 即可播放与录制；如需完整保留多音轨录制与更详细的属性探测，可自行安装 ffmpeg / ffprobe（macOS 会查找 `/opt/homebrew/bin` 与 `/usr/local/bin`）。
-- Windows 如需文件关联，可在资源管理器中右键视频文件，选择「打开方式」并指定本 EXE。
+- On Windows, just double-click the EXE. Configuration and data are written next to it: `settings.ini`, `channels.json`, `recordings.json`, `record/`, matching v1.0.2 usage.
+- On macOS, open the DMG and drag the app to Applications. Config, recordings, and logs go to `~/Library/Application Support/CXPurePlayer`. The app is ad-hoc signed but not notarized; if macOS blocks the first launch, right-click the app and choose Open.
+- No separate FFmpeg / ffprobe install is required for playback and recording. For all-audio-track recording and richer property probing, install ffmpeg / ffprobe yourself (macOS looks in `/opt/homebrew/bin` and `/usr/local/bin`).
+- For Windows file association, right-click a video in Explorer, choose Open With, and select this EXE.
 
-## 快速开始
+## Quick start
 
-1. 运行当前平台安装包（Windows 为 `CXPurePlayer-v1.0.3-win-x64.exe`，macOS 为对应架构的 DMG）。
-2. 按 `Ctrl+O`、拖入视频文件，或在资源管理器中通过文件关联打开。
-3. 使用空格播放 / 暂停，方向键定位与调音量，右上角倍速徽标切换播放速度。
-4. 按 `Tab` 查看播放信息 OSD，按 `F6` / `Ctrl+L` 打开播放列表。
-5. 打开右侧 IPTV 面板导入本地 m3u / m3u8 文件，或按 `Ctrl+U` 临时播放一个 IPTV 频道 URL。
-6. 在菜单 `IPTV → 新建录制任务` 中新建定时任务，可同时录制多个频道，并随时通过 `IPTV → 显示录制任务` 停止或取消。
+1. Run the Windows EXE or the matching macOS DMG.
+2. Press `Ctrl+O`, drop in a video file, or open one through file association.
+3. Use Space to play / pause, arrow keys to seek and adjust volume, and the speed badge in the top-right to change speed.
+4. Press `Tab` for the playback info OSD and `F6` / `Ctrl+L` for the playlist.
+5. Open the right-side IPTV panel to import a local m3u / m3u8 file, or press `Ctrl+U` to play a channel URL temporarily.
+6. Use `IPTV → New Recording Task` to schedule a recording, and `IPTV → Show Recording Tasks` to stop or cancel it.
 
-## 界面预览
+## Preview
 
-![CXPurePlayer 主界面](docs/ui-speed-badge-preview.png)
+![CXPurePlayer main window](docs/ui-speed-badge-preview.png)
 
-## 功能说明
+## Details
 
-### 播放、倍速与记忆位置
+### Playback, speed, and resume
 
-- 支持常见本地音视频格式与外挂音轨 / 字幕，播放结束默认停止。
-- 倍速按实际选择值显示，整数档位显示为 `1.0x` / `2.0x`，非整数档位显示为 `0.75x` / `1.25x`，不会四舍五入。
-- 开启「记住播放位置」后，每个视频独立记录进度；仅本地文件参与，直播频道不记录。
+- Supports common local audio / video formats and external tracks / subtitles; playback stops at the end by default.
+- Speed is shown as selected: `1.0x` / `2.0x` for integers and `0.75x` / `1.25x` for fractions, with no rounding.
+- With Resume Position enabled, each video is tracked independently. Only local files participate; live channels are not recorded.
 
-### 属性信息与 Tab OSD
+### Properties and Tab OSD
 
-- 属性信息为单页只读文本，覆盖文件容器、视频流、音频流、字幕轨与章节；扫描方式（逐行 / 隔行上、下场优先）在本地文件与 IPTV 直播中均可显示；封面图片按附件展示，不误判为视频流。
-- Tab OSD 固定在视频区左上角，为不透明圆角浮层，无边框；内容按 16 行布局、20 行高度计算，超出可用高度时可滚动查看。
+- Properties is a single read-only page covering container, video stream, audio streams, subtitle tracks, and chapters. Scan type (progressive / interlaced top or bottom field first) is shown for both local files and live IPTV. Cover art is shown as an attachment, not mistaken for a video stream.
+- The Tab OSD is an opaque rounded overlay in the top-left of the video area with no border. It uses a 16-row layout at 20-row height and scrolls when the available height is exceeded.
 
-### 截图三种模式
+### Three screenshot modes
 
-- 单张截图：输出当前帧为源分辨率 PNG。
-- 缩略图：按自定义 N×M 拼接为一张 PNG，默认 2×5。
-- 连续截图：按张数 / 间隔连续抓帧，默认 5 张；任务在后台线程执行，可取消。
-- 三种截图均默认保存到 EXE 所在目录，每次操作仍可选择位置，不跨操作记忆。
+- Single frame: outputs the current frame as a source-resolution PNG.
+- Thumbnail: assembles a custom N×M grid into one PNG, default 2×5.
+- Continuous: captures frames at a configurable count and interval, default 5 frames at 60 seconds; runs in a background thread and can be cancelled.
+- All three save to the EXE directory by default, allow choosing a location each time, and do not remember the location across operations.
 
-### IPTV 与录制
+### IPTV and recording
 
-- 本地 m3u / m3u8 文件可导入、合并去重并导出；支持相对 URL 基于列表文件目录补全。
-- 频道管理支持新增、编辑、删除；录制任务支持新建、编辑、停止（仅录制中）、取消、删除与打开输出文件 / 文件夹；任务列表显示创建时间（到秒）与录制频率（单次 / 每日 / 每周 / 自定义），可逐行勾选或全选后批量删除（录制中的任务会跳过并提示）。
-- 录制基于 libmpv `stream-record`，默认同源封装，可选 TS / MP4 / MKV；**不提供 FLV**，也**不重编码**。
-- 程序退出时会对录制中任务执行正常停止并保存文件；流中断按设置间隔重试，磁盘空间不足时阻止提交任务。
+- Local m3u / m3u8 files can be imported, merged with de-duplication, and exported. Relative URLs are resolved against the playlist directory.
+- Channel management supports add / edit / remove. Recording tasks support create, edit, stop (recording only), cancel, delete, and open output file / folder. The task list shows creation time (to the second) and frequency (Once / Daily / Weekly / Custom), with single-row selection and per-task actions.
+- Recording uses libmpv `stream-record` by default with source container, or TS / MP4 / MKV. FLV is not offered and no re-encoding is performed.
+- On exit, recording tasks are stopped cleanly and files are saved. Stream interruptions are retried at the configured interval, and task submission is blocked when disk space is low.
 
-### 主题、语言与缩放
+### Theme, language, and scaling
 
-- 主题、语言与 UI 缩放使用同一套全局同步机制，切换后立即刷新主窗口、菜单、抽屉、对话框与 Tab OSD，无需重启。
-- 自动缩放按主屏逻辑分辨率分档，手动缩放范围为 80%–200%；设置中的「适配当前屏幕」可一键写入当前自动档。
-- 所有界面尺寸由统一 `Metrics` 派生，QSS 随主题与缩放重建；视频渲染与输出文件分辨率不受界面缩放影响。
+- Theme, language, and UI scaling share one global sync mechanism: switching refreshes the main window, menus, drawers, dialogs, and Tab OSD immediately without a restart.
+- Automatic scaling uses tiers based on the primary screen's logical resolution; manual scaling ranges from 80% to 200%. Fit Current Screen writes the current automatic tier.
+- All UI dimensions come from one `Metrics` instance and QSS is rebuilt with the theme and scale. Video rendering and output resolution are unaffected by UI scaling.
 
-### 窗口与日志
+### Window and logs
 
-- 主窗口为无边框窗口：标题栏可拖动，双击最大化；视频区与控制栏空白处可拖动移动；四边四角悬停显示方向光标并可拖动缩放。底部控制栏高度约为原基准的 70%（34px @ 100% 缩放），图标按钮同步收紧，三段式布局保持不变。
-- 打开视频后按视频显示宽高比锁定缩放，视频区完整填充、无黑边；未播放视频时可自由调整窗口大小。
-- 全屏时标题栏、菜单栏、进度条和控制栏从布局中移出成为浮层，视频区铺满屏幕；鼠标移到窗口上边缘时标题栏滑入，移到下边缘时进度条 + 控制栏滑入，离开后自动滑出。浮层只做位置动画，不改变视频区尺寸。
-- 从最大化状态进入全屏后，`Enter`、`Esc` 或全屏标题栏右上角按钮都会退出全屏并恢复原最大化窗口；从普通窗口进入则恢复原几何。全屏状态下 `Space`、`←`、`→` 由独立快捷键处理，仍可播放 / 暂停与快进快退。
-- 全屏时播放列表从主窗口停靠布局移出成为右侧浮层，底边止于进度条上方，不会遮挡底部控制栏的列表按钮，可再次点击收缩；退出全屏后自动恢复右侧停靠。
-- 常规日志与录制日志分离，分别记录界面 / 播放问题与录制任务事件，便于定位。
+- Frameless main window: the title bar is draggable, the video area and empty control-bar areas can be dragged to move, and the four edges / corners show resize cursors and can be dragged to resize. The bottom bar is about 70% of its original height (34px at 100% scale), with matching icon-button spacing.
+- After opening a video, resizing is locked to the video's display aspect ratio and the video fills the area without black bars. Without a video, the window can be resized freely.
+- In fullscreen, the title bar, menu bar, progress bar, and control bar become overlays and the video fills the screen. Hovering the top edge slides in the title bar; hovering the bottom edge slides in the progress and control bars. Overlays animate position only and do not change the video area size.
+- From a maximized window, `Enter`, `Esc`, or the fullscreen top-right button exits fullscreen and restores the maximized state; from a normal window it restores the previous geometry. `Space`, `←`, and `→` are handled by dedicated shortcuts.
+- In fullscreen the playlist becomes a right-side floating panel ending above the progress bar, so it never covers the bottom list button; click again to collapse. Exiting fullscreen restores the docked playlist.
+- General and recording logs are separate, recording UI / playback issues and recording task events respectively.
 
-## 快捷键
+## Shortcuts
 
-| 快捷键 | 功能 | 快捷键 | 功能 |
+| Shortcut | Action | Shortcut | Action |
 | --- | --- | --- | --- |
-| `Ctrl+O` | 打开文件 | `Ctrl+Q` | 退出程序 |
-| `Ctrl+U` | 打开 IPTV 频道 URL | `Ctrl+L` / `F6` | 播放列表 |
-| `Ctrl+I` | 属性信息 | `Ctrl+,` | 设置 |
-| `Tab` | 播放信息 OSD | `Space` | 播放 / 暂停（全屏可用） |
-| `S` | 停止 | `Enter` / `F11` | 全屏 / 退出并恢复原窗口状态 |
-| `Esc` | 退出全屏并恢复原窗口状态 / 关 OSD | `←` / `→` | 快退 / 快进（全屏可用） |
-| `↑` / `↓` | 音量 + / - | `M` | 静音切换 |
-| `Alt+S` | 单张截图 | `Alt+T` | 缩略图截图 |
-| `Alt+C` | 连续截图 | `F7` | IPTV 面板 |
+| `Ctrl+O` | Open file | `Ctrl+Q` | Quit |
+| `Ctrl+U` | Open IPTV channel URL | `Ctrl+L` / `F6` | Playlist |
+| `Ctrl+I` | Properties | `Ctrl+,` | Settings |
+| `Tab` | Playback info OSD | `Space` | Play / Pause (fullscreen too) |
+| `S` | Stop | `Enter` / `F11` | Fullscreen / exit and restore |
+| `Esc` | Exit fullscreen and restore / close OSD | `←` / `→` | Seek back / forward (fullscreen too) |
+| `↑` / `↓` | Volume up / down | `M` | Toggle mute |
+| `Alt+S` | Single screenshot | `Alt+T` | Thumbnail screenshot |
+| `Alt+C` | Continuous screenshot | `F7` | IPTV panel |
 
-## 版本范围说明
+## Version scope
 
-v1.0.0 已交付需求文档第 10 章列出的基线范围：本地播放与文件关联、倍速徽标、轨道、属性、控制栏、播放列表、三种截图、主题语言、设置与双日志、Tab 播放信息 OSD、IPTV 导入 / 管理 / 播放 / 定时并发录制（任务入口为 `IPTV → 新建录制任务` / `IPTV → 显示录制任务`）、封装选择 / 停止保存 / 健壮性、分辨率自适应、记忆播放位置（含 30 天过期）与无边框窗口交互。
+v1.0.0 delivered the Chapter 10 baseline of the requirements document: local playback and file association, speed badge, tracks, properties, control bar, playlist, three screenshot modes, theme and language, settings and dual logs, Tab playback info OSD, IPTV import / management / playback / scheduled concurrent recording, container selection / stop-and-save / robustness, resolution adaptation, resume position (with 30-day expiry), and frameless window interactions.
 
-v1.0.1 在基线之上增加：录制任务勾选式操作规则（点击行选中 / 再点取消、按勾选数启用按钮、多选打开目录同目录校验）、文件对话框桌面快捷项、设置页开机自启动、打开视频自动载入同目录全部视频、视频区仅左键双击全屏（右键不触发）。
+v1.0.1 added: selection-based recording task actions (click row to select / click again to deselect, buttons by selection count, Open Folder requires a common directory), Desktop shortcut in file dialogs, Start on Boot setting, auto-loading all videos in the same folder, and left-button-only video double-click fullscreen.
 
-v1.0.2 在 v1.0.1 之上增加：录制频率（单次 / 每日 / 每周 / 自定义，循环任务自动顺延，任务列表同步展示）、二级分组频道选择、ffmpeg 全音轨录制（可选，缺则回退 libmpv）、无媒体时禁用播放控制按钮、磁盘空间按 GB 显示。
+v1.0.2 added: recording frequency (Once / Daily / Weekly / Custom with automatic roll-forward and task-list display), two-level group channel selection, optional ffmpeg all-audio-track recording with libmpv fallback, disabling playback buttons with no media, and disk space in GB.
 
-v1.0.3 在 v1.0.2 之上增加：macOS 11+ 支持（Apple Silicon / Intel 双架构 DMG）、跨平台用户数据目录（Windows 保持 EXE 同目录，macOS 使用 Application Support）、跨平台中文字体与 macOS 下隐藏 Windows 专属开机自启动、macOS 包内置 LGPL libmpv 运行库及许可证文本。Windows 既有 v1.0.2 EXE 的数据文件与使用习惯保持不变。
+v1.0.3 added: macOS 11+ support (Apple Silicon and Intel DMGs), cross-platform user data directories (Windows stays next to the EXE, macOS uses Application Support), cross-platform Chinese fonts and hiding Windows-only Start on Boot on macOS, and a bundled LGPL libmpv runtime with licenses for macOS.
 
-以下内容**不属于当前版本已交付范围**：
+v1.0.4 added: video-area double-click toggles play / pause (fullscreen via F11 and menu); the recording task list renders every field on one line with an ellipsis, splits Output into folder and file name, enables Open Folder on all tasks, and opens files from folder + name; continuous screenshot interval defaults to 60 seconds; seek and volume sliders use small round handles. macOS is no longer maintained from this version on; published v1.0.3 macOS assets remain available.
 
-- P1 增强：音画同步、字幕样式、最近文件与列表持久化、窗口置顶与自定义画面比例设置、立即录制、录制二次确认、频道排序与禁用切换、外挂轨道移除 / 字幕编码 UI、截图格式输出与 JPG 质量、OSD 自动隐藏、混合 DPI 多屏自动跟随、关于对话框版本详情。
-- 设置中保留了截图格式等 P1 占位项，但当前截图执行器统一输出 PNG，格式选择暂不生效。
-- 远期目标：画中画、睡眠定时、自动下一集、通用 URL 流、EPG / 节目回看、在线拉取 m3u8 列表。
+Out of scope for the current version:
 
-## 从源码运行
+- P1: A/V sync, subtitle styling, recent files and playlist persistence, always-on-top, custom aspect ratio, instant recording, recording confirmation, channel sorting and toggle, external track removal / subtitle encoding UI, screenshot format output and JPG quality, OSD auto-hide, mixed-DPI multi-monitor follow, About dialog version details.
+- The Settings screenshot-format option remains a placeholder; the screenshot engine always outputs PNG.
+- Long term: picture-in-picture, sleep timer, auto-next episode, generic URL streams, EPG / catch-up, online m3u8 list fetching.
 
-需要 Python 3.10 或更高版本。
+## Run from source
+
+Python 3.10 or later is required.
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-Windows 将 LGPL 构建的 `libmpv-2.dll` 放入 `bin/`；macOS 将 LGPL 运行库中的 `libmpv.2.dylib`、`libmpv.dylib` 及依赖放入 `bin/`（程序会自动注入 dyld 搜索路径），然后运行：
+On Windows, place an LGPL-built `libmpv-2.dll` in `bin/`. On macOS, place `libmpv.2.dylib`, `libmpv.dylib`, and dependencies from the LGPL runtime into `bin/` (the app injects the dyld search path automatically). Then run:
 
 ```bash
 python main.py
 ```
 
-源码模式下 Windows 配置与日志写入项目根目录：`settings.ini`、`channels.json`、`recordings.json`、`log/`、`record/`；macOS 源码模式同样写入项目根目录，打包后的 macOS 应用写入 `~/Library/Application Support/CXPurePlayer`。
+In source mode, Windows writes config and logs to the project root: `settings.ini`, `channels.json`, `recordings.json`, `log/`, `record/`. macOS source mode also writes to the project root; the packaged macOS app writes to `~/Library/Application Support/CXPurePlayer`.
 
-## 打包
+## Packaging
 
-Windows x64 单文件 EXE 使用 PyInstaller 构建：
+Windows x64 single-file EXE with PyInstaller:
 
 ```bash
 python -m PyInstaller --clean --noconfirm --distpath dist --workpath build build_tools/windows/build_x64.spec
 ```
 
-产物为 `dist/CXPurePlayer-v1.0.3-win-x64.exe`；v1.0.2 实测约 67 MB（70,608,429 字节，内含 LGPLv3 / GPLv3 许可证文本），v1.0.3 仅增加跨平台代码，体积以实际 Release 为准。构建脚本在 `Analysis()` 后裁剪 PySide6 hook 全量收集但项目未使用的 25 项 Qt 二进制，仅保留运行所需的 QtCore / QtGui / QtWidgets 与 qwindows、qico、qjpeg、样式插件。如需应急恢复全量打包，可在构建前设置环境变量 `CXPUREPLAYER_KEEP_QT_ALL=1`。
+The output is `dist/CXPurePlayer-v1.0.4-win-x64.exe`. The build script trims unused Qt binaries after `Analysis()`, keeping only QtCore / QtGui / QtWidgets and the qwindows, qico, qjpeg, and style plugins. To keep the full Qt collection for troubleshooting, set `CXPUREPLAYER_KEEP_QT_ALL=1` before building.
 
-macOS 应用包需在 macOS 上构建。先按 `.github/workflows/release.yml` 中方式把对应架构的 LGPL libmpv runtime 解压到 `bin/`，再执行：
+The macOS app bundle must be built on macOS. No macOS builds are maintained from v1.0.4 on; the v1.0.3 spec and workflow steps remain in the repository for reference only.
 
-```bash
-CXPUREPLAYER_MAC_ARCH=arm64 python -m PyInstaller --clean --noconfirm --distpath dist --workpath build build_tools/macos/build_macos.spec
-codesign --force --deep --sign - "dist/CXPurePlayer-v1.0.3-macos-arm64.app"
-hdiutil create -volname "CXPurePlayer v1.0.3" -srcfolder "dist/CXPurePlayer-v1.0.3-macos-arm64.app" -ov -format UDZO "dist/CXPurePlayer-v1.0.3-macos-arm64.dmg"
-```
-
-Intel 包将 `CXPUREPLAYER_MAC_ARCH` 与产物名中的 `arm64` 改为 `x86_64`。GitHub Actions 已配置双架构矩阵构建与 Release 自动上传。
-
-## 项目结构
+## Project layout
 
 ```text
 CXPurePlayer/
-├── main.py                       # 程序入口
+├── main.py                       # entry point
 ├── app/
-│   ├── core/                     # 播放内核、配置、i18n、主题、缩放、日志、截图、M3U、录制
-│   ├── ui/                       # 主窗口、播放列表、IPTV、OSD、属性、设置与各对话框
-│   └── resources/                # 图标资源
-├── build_tools/windows/          # Windows PyInstaller spec 与版本信息
-├── build_tools/macos/            # macOS PyInstaller spec（.app / DMG）
-├── docs/                         # 界面预览与需求规格文档
-├── tests/                        # 冒烟测试与专项回归脚本
-├── THIRD_PARTY_NOTICES.md        # 第三方许可说明
-└── README.md
+│   ├── core/                     # playback, config, i18n, theme, scale, logs, screenshots, M3U, recording
+│   ├── ui/                       # main window, playlist, IPTV, OSD, properties, settings, dialogs
+│   └── resources/                # icon resources
+├── build_tools/windows/          # Windows PyInstaller spec and version info
+├── build_tools/macos/            # macOS spec (v1.0.3, unmaintained)
+├── docs/                         # UI preview and requirements document
+├── tests/                        # smoke tests and regression scripts
+├── THIRD_PARTY_NOTICES.md        # third-party license notes
+└── README.md                     # this file (English)
+    README.zh-CN.md               # Simplified Chinese version
 ```
 
-## 许可与第三方组件
+## License and third-party components
 
-**本项目源代码采用 LGPL-3.0-or-later 开源**（见根目录 `LICENSE`；LGPLv3 引用的 GPLv3 全文见 `LICENSE.GPL3`）。依赖组合同样为 LGPL：LGPL 构建 libmpv + LGPL FFmpeg 组件 + PySide6 LGPLv3 + PyInstaller 打包例外。详见 `THIRD_PARTY_NOTICES.md` 与 `CXPurePlayer-需求规格与设计方案.md` 第 6.6 节。
+The project source is licensed under **LGPL-3.0-or-later** (see the root `LICENSE`; the GPLv3 text referenced by LGPLv3 is `LICENSE.GPL3`). The dependency combination is also LGPL: LGPL-built libmpv, LGPL FFmpeg components, PySide6 LGPLv3, and the PyInstaller bundling exception. See `THIRD_PARTY_NOTICES.md` and section 6.6 of `CXPurePlayer-需求规格与设计方案.md`.
 
-主要第三方组件：
+Key components:
 
-- [libmpv](https://mpv.io/) — 本地播放、轨道、媒体信息与录制内核
-- [PySide6 / Qt](https://doc.qt.io/qtforpython/) — 图形界面
-- [PyInstaller](https://pyinstaller.org/) — 单文件打包
+- [libmpv](https://mpv.io/) — playback, tracks, media info, and recording core
+- [PySide6 / Qt](https://doc.qt.io/qtforpython/) — GUI
+- [PyInstaller](https://pyinstaller.org/) — single-file packaging
 
-录制第三方 IPTV 流请遵守当地法律与频道版权。
+Recording third-party IPTV streams must comply with local laws and channel copyright.

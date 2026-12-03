@@ -41,7 +41,10 @@ def test_record_table_single_selection_and_split_output(app: QApplication, metri
     ])
     assert dlg.table.item(0, dlg.COL_OUTPUT_DIR).text() == "D:/record/afternoon"
     assert dlg.table.item(0, dlg.COL_OUTPUT_FILE).text() == "a.ts"
-    assert dlg.table.verticalHeader().defaultSectionSize() >= metrics.s(40)
+    # 所有字段单行显示，宽度不足时由委托以省略号截断。
+    assert dlg.table.verticalHeader().defaultSectionSize() == metrics.s(30)
+    assert "\\n" not in dlg.table.item(0, dlg.COL_TIME).text()
+    assert dlg.table.itemDelegate() is not None
 
     dlg.table.selectRow(1)
     assert dlg.selected_task_ids() == ["t2"]
@@ -51,6 +54,27 @@ def test_record_table_single_selection_and_split_output(app: QApplication, metri
     dlg.taskOpenDir.connect(emitted.append)
     dlg._open_dirs()
     assert emitted == ["t2"]
+
+
+def test_open_file_uses_output_dir_plus_filename(app: QApplication, metrics: Metrics) -> None:
+    import inspect
+    from app.ui.main_window import MainWindow
+
+    source = inspect.getsource(MainWindow._task_open_file)
+    assert "os.path.dirname" in source and "os.path.basename" in source
+    assert "os.path.join" in source
+
+    dlg = RecordTasksDialog(metrics)
+    long_name = "very-long-" * 12 + ".ts"
+    dlg.set_tasks([RecordTask(
+        id="f1", channel="台", output="D:/record/dir/" + long_name,
+        status=TaskStatus.COMPLETED.value,
+    )])
+    name_cell = dlg.table.item(0, dlg.COL_OUTPUT_FILE).text()
+    assert name_cell == long_name
+    assert "\\" not in name_cell and "/" not in name_cell
+    # 悬浮提示同样只有文件名，不含路径。
+    assert dlg.table.item(0, dlg.COL_OUTPUT_FILE).toolTip() == long_name
 
 
 def test_continuous_snapshot_default_interval(app: QApplication, metrics: Metrics) -> None:

@@ -1424,9 +1424,15 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, tr("提示"), errors[0])
 
     def _task_open_file(self, task_id: str) -> None:
+        """按输出目录 + 文件名拼接完整路径后打开（列表里只展示文件名）。"""
         task = self.recorder.find(task_id)
-        if task and task.output and os.path.isfile(task.output):
-            self._open_folder_of(task.output, open_file=True)
+        if not task or not task.output:
+            return
+        directory = os.path.dirname(task.output) or task.record_dir
+        filename = os.path.basename(task.output)
+        full_path = os.path.join(directory, filename) if directory and filename else task.output
+        if os.path.isfile(full_path):
+            self._open_folder_of(full_path, open_file=True)
 
     def _task_open_dir(self, task_id: str) -> None:
         """打开任务目录：任何任务都可用，无输出文件时回退到任务/全局录制目录。"""

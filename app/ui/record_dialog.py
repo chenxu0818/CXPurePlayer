@@ -8,12 +8,13 @@ from datetime import date, datetime, time, timedelta
 from typing import List
 
 from PySide6.QtCore import Qt, QDate, QTime, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView, QCalendarWidget, QCheckBox, QComboBox,
     QDateTimeEdit, QDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
-    QTimeEdit, QVBoxLayout, QWidget,
+    QLineEdit, QMessageBox, QPushButton, QStyleOptionViewItem,
+    QStyledItemDelegate, QTableWidget, QTableWidgetItem, QTimeEdit,
+    QVBoxLayout, QWidget,
 )
 
 from ..core.i18n import tr
@@ -503,6 +504,20 @@ def next_future_custom(base: date, dates: list, hs: tuple, he: tuple) -> date:
     return candidates[0] if candidates else base
 
 
+class _ElideItemDelegate(QStyledItemDelegate):
+    """单元格统一单行显示，宽度不足时右侧以省略号（...）截断。"""
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        if opt.text:
+            available = max(0, opt.rect.width() - 8)
+            opt.text = opt.fontMetrics.elidedText(
+                opt.text, Qt.TextElideMode.ElideRight, available
+            )
+        super().paint(painter, opt, index)
+
+
 class RecordTasksDialog(QDialog):
     """独立的录制任务列表窗口：任务管理从 IPTV 抽屉页移入 IPTV 菜单。"""
 
@@ -525,9 +540,9 @@ class RecordTasksDialog(QDialog):
         self._tasks: list[RecordTask] = []
         self.setWindowTitle(tr("录制任务"))
         set_window_icon(self)
-        # 输出拆成目录与文件名两列后进一步加宽，保证路径与时间区间完整显示。
-        self.setMinimumSize(metrics.s(1120), metrics.s(460))
-        self.resize(metrics.s(1300), metrics.s(500))
+        # 所有字段单行显示，宽度不足时以省略号截断；窗口尺寸保持宽裕以尽量显示更多内容。
+        self.setMinimumSize(metrics.s(1120), metrics.s(400))
+        self.resize(metrics.s(1300), metrics.s(440))
         self._build()
         self.retranslate()
 
@@ -545,17 +560,19 @@ class RecordTasksDialog(QDialog):
 
         self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(self._headers())
+        # 所有字段统一单行：宽度不足时用省略号截断，悬浮仍可看到完整文本。
+        self.table.setItemDelegate(_ElideItemDelegate(self.table))
         header = self.table.horizontalHeader()
         for column, width in (
             (self.COL_CREATED, 148), (self.COL_STATUS, 76), (self.COL_FREQ, 76),
-            (self.COL_CHANNEL, 120), (self.COL_CONTENT, 150), (self.COL_TIME, 250),
+            (self.COL_CHANNEL, 120), (self.COL_CONTENT, 150), (self.COL_TIME, 240),
             (self.COL_OUTPUT_DIR, 230),
         ):
             self.table.setColumnWidth(column, m.s(width))
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(self.COL_OUTPUT_FILE, QHeaderView.ResizeMode.Stretch)
-        # 时间区间占两行，长路径允许折行，固定行高避免内容被裁掉。
-        self.table.verticalHeader().setDefaultSectionSize(m.s(52))
+        # 全部字段单行，行高按单行文本设置，不再为折行预留两行高度。
+        self.table.verticalHeader().setDefaultSectionSize(m.s(30))
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -633,10 +650,11 @@ class RecordTasksDialog(QDialog):
             output = task.output or ""
             directory = os.path.dirname(output) if output else task.record_dir
             filename = os.path.basename(output) if output else ""
+            time_range = f"{task.start_time} → {task.end_time}"
             values = [
                 task.created_at or "--", tr(task.status),
                 tr(frequency_label(task.frequency)), task.channel, task.content,
-                f"{task.start_time}\n→ {task.end_time}", directory or "--", filename or "--",
+                time_range, directory or "--", filename or "--",
             ]
             for column, value in zip(
                 (self.COL_CREATED, self.COL_STATUS, self.COL_FREQ, self.COL_CHANNEL,
@@ -651,14 +669,14 @@ class RecordTasksDialog(QDialog):
                               self.COL_OUTPUT_DIR, self.COL_OUTPUT_FILE):
                     cell.setTextAlignment(
                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-                        | Qt.TextFlag.TextWordWrap
                     )
                 if column in (self.COL_CONTENT, self.COL_TIME):
                     cell.setToolTip(value)
                 elif column == self.COL_OUTPUT_DIR:
                     cell.setToolTip(directory or task.record_dir or "--")
                 elif column == self.COL_OUTPUT_FILE:
-                    cell.setToolTip(output or "--")
+                    # 悬浮提示也只显示文件名，不含路径。
+                    cell.setToolTip(filename or "--")
                 self.table.setItem(row, column, cell)
         self.table.blockSignals(False)
         if selected_id:
