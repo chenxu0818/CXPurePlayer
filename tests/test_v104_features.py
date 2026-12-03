@@ -1,0 +1,70 @@
+"""v1.0.4 交互优化回归：双击播放/暂停、任务列表、截图间隔与滑块外观。"""
+from __future__ import annotations
+
+import inspect
+
+from PySide6.QtWidgets import QAbstractItemView, QApplication
+
+from app.core.models import RecordTask, TaskStatus
+from app.core.theme import build_stylesheet
+from app.core.ui_scale import Metrics
+from app.ui.main_window import MainWindow
+from app.ui.record_dialog import RecordTasksDialog
+from app.ui.screenshot_dialogs import ContinuousDialog
+
+
+class _DummyPlayer:
+    def property(self, _name: str, default=""):
+        return default
+
+
+def test_double_click_toggles_play_pause() -> None:
+    source = inspect.getsource(MainWindow._connect_signals)
+    assert "self.player_widget.doubleClicked.connect(self._toggle_play)" in source
+    assert "self.player_widget.doubleClicked.connect(self._toggle_fullscreen)" not in source
+
+
+def test_record_table_single_selection_and_split_output(app: QApplication, metrics: Metrics) -> None:
+    dlg = RecordTasksDialog(metrics)
+    headers = [dlg.table.horizontalHeaderItem(i).text()
+               for i in range(dlg.table.columnCount())]
+    assert dlg.table.columnCount() == 8
+    assert "输出目录" in headers and "输出文件" in headers
+    assert "选择" not in headers and "全选" not in headers
+    assert not hasattr(dlg, "select_all_cb")
+    assert dlg.table.selectionMode() == QAbstractItemView.SelectionMode.SingleSelection
+
+    dlg.set_tasks([
+        RecordTask(id="t1", channel="甲", output="D:/record/afternoon/a.ts",
+                   status=TaskStatus.COMPLETED.value),
+        RecordTask(id="t2", channel="乙", output="", record_dir="D:/record/other"),
+    ])
+    assert dlg.table.item(0, dlg.COL_OUTPUT_DIR).text() == "D:/record/afternoon"
+    assert dlg.table.item(0, dlg.COL_OUTPUT_FILE).text() == "a.ts"
+    assert dlg.table.verticalHeader().defaultSectionSize() >= metrics.s(40)
+
+    dlg.table.selectRow(1)
+    assert dlg.selected_task_ids() == ["t2"]
+    # 等待/无输出文件任务同样可以打开目录
+    assert dlg.open_dir_btn.isEnabled()
+    emitted: list[str] = []
+    dlg.taskOpenDir.connect(emitted.append)
+    dlg._open_dirs()
+    assert emitted == ["t2"]
+
+
+def test_continuous_snapshot_default_interval(app: QApplication, metrics: Metrics) -> None:
+    dialog = ContinuousDialog(metrics, _DummyPlayer())
+    assert dialog.interval.value() == 60
+    assert dialog.interval.maximum() >= 60
+
+
+def test_slider_handles_are_small_round(app: QApplication, metrics: Metrics) -> None:
+    from app.ui import control_bar, main_window
+
+    css = build_stylesheet("dark", metrics)
+    assert f"width: {metrics.s(9)}px; height: {metrics.s(9)}px" in css
+    # Windows 样式忽略手柄的 border-radius，改为透明手柄 + 自绘圆形。
+    assert "QSlider::handle:horizontal" in css and "background: transparent" in css
+    for module in (main_window, control_bar):
+        assert "paint_round_slider_handle" in inspect.getsource(module)

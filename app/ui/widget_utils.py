@@ -10,11 +10,12 @@ import os
 import sys
 from typing import Iterable
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QGroupBox,
-    QLabel, QLineEdit, QPushButton, QTabWidget, QTableWidget, QWidget,
+    QLabel, QLineEdit, QPushButton, QSlider, QStyle, QStyleOptionSlider,
+    QTabWidget, QTableWidget, QWidget,
 )
 
 from ..core.i18n import source_text, tr
@@ -26,6 +27,29 @@ _PIXMAP: QPixmap | None = None
 
 def _resource(relative: str) -> str:
     return os.path.join(resource_root(), "app", "resources", relative)
+
+
+def paint_round_slider_handle(
+    slider: QSlider, painter: QPainter, fill: str, border: str
+) -> None:
+    """在滑块原生手柄位置绘制小圆点。
+
+    Qt 的 Windows 样式不支持用 border-radius 把 QSlider 手柄变成圆，
+    因此样式表把手柄设为透明，由这里按手柄矩形中心绘制圆形。
+    """
+    option = QStyleOptionSlider()
+    slider.initStyleOption(option)
+    rect = slider.style().subControlRect(
+        QStyle.ComplexControl.CC_Slider, option,
+        QStyle.SubControl.SC_SliderHandle, slider,
+    )
+    size = max(4, min(rect.width(), rect.height()))
+    center = rect.center()
+    ellipse = QRectF(center.x() - size / 2, center.y() - size / 2, size, size)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor(border), 1))
+    painter.setBrush(QColor(fill))
+    painter.drawEllipse(ellipse)
 
 
 def app_icon() -> QIcon:

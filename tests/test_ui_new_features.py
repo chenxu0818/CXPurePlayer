@@ -126,15 +126,15 @@ def check_record_tasks(app) -> None:
                   and panel.delete_btn.fontMetrics().horizontalAdvance(panel.delete_btn.text())
                   < panel.delete_btn.width())
 
-        # 2c. 录制任务窗口：三个长文案按钮三语等宽且文字完整；8 列含选择/创建时间/录制频率、无操作列
+        # 2c. 录制任务窗口：三个长文案按钮三语等宽且文字完整；8 列含创建时间/频率/输出目录与文件、无选择与操作列
         dlg = window.tasks_dialog
         headers = [dlg.table.horizontalHeaderItem(i).text()
                    for i in range(dlg.table.columnCount())]
-        check("录制任务表新增选择、创建时间与录制频率列、去掉操作列",
+        check("录制任务表含创建时间、频率、输出目录与文件列，去掉选择与操作列",
               dlg.table.columnCount() == 8
-              and tr("选择") in headers and tr("创建时间") in headers
-              and tr("录制频率") in headers
-              and tr("操作") not in headers, str(headers))
+              and tr("创建时间") in headers and tr("录制频率") in headers
+              and tr("输出目录") in headers and tr("输出文件") in headers
+              and tr("选择") not in headers and tr("操作") not in headers, str(headers))
         check("录制任务窗口已加宽", dlg.width() >= 1100 and dlg.minimumWidth() >= 970,
               f"{dlg.width()}/{dlg.minimumWidth()}")
         long_buttons = (("new_btn", "新建录制任务"),
@@ -227,26 +227,23 @@ def check_record_tasks(app) -> None:
               and os.path.getsize(task.output) > 0, str(task.output))
         dlg.set_tasks(list(window.recorder.tasks))
         dlg.table.selectRow(0)
-        # 新规则：停止按钮依据勾选集合（点击数据行=勾选）
-        dlg.table.cellClicked.emit(0, dlg.COL_CHANNEL)
         app.processEvents()
-        check("勾选录制中任务-停止按钮可用", dlg.stop_btn.isEnabled())
+        check("选中录制中任务-停止按钮可用", dlg.stop_btn.isEnabled())
         window.recorder.stop_task(task.id)
         app.processEvents()
 
-        # 6. 列表全选 + 批量删除
+        # 6. 单选删除（已去掉全选与多选）
         window.recorder.stop_timer()
         dlg.set_tasks(list(window.recorder.tasks))
         app.processEvents()
         before_delete = len(window.recorder.tasks)
-        dlg.select_all_cb.setCheckState(Qt.CheckState.Checked)
+        dlg.table.selectRow(0)
         app.processEvents()
-        check("全选勾选所有行",
-              len(dlg.selected_task_ids()) == dlg.table.rowCount() == before_delete,
-              f"{len(dlg.selected_task_ids())}/{dlg.table.rowCount()}/{before_delete}")
+        check("单选任务", len(dlg.selected_task_ids()) == 1 == min(before_delete, 1),
+              f"{len(dlg.selected_task_ids())}/{before_delete}")
         dlg._delete_selected()
         app.processEvents()
-        check("全选批量删除生效", len(window.recorder.tasks) == 0,
+        check("单选删除生效", len(window.recorder.tasks) == 0,
               str([t.channel for t in window.recorder.tasks]))
     finally:
         QMessageBox.warning = original_warning

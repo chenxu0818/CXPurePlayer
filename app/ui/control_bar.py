@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QPushButton, QSlider, QSizePolicy, QVBoxLayout, QWidget,
 )
@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 from ..core.i18n import source_text, tr
 from ..core.theme import palette
 from .icons import icon
-from .widget_utils import mark_dynamic
+from .widget_utils import mark_dynamic, paint_round_slider_handle
 
 
 def format_time(seconds: float, live: bool = False) -> str:
@@ -53,6 +53,17 @@ class IconButton(QPushButton):
     def set_active_icon(self, active: bool, checked_color: str = "#ffffff") -> None:
         color = checked_color if active else palette().get("text_soft", "#aab6cb")
         self.setIcon(icon(self._icon_name, color))
+
+
+class RoundHandleSlider(QSlider):
+    """音量条：原生手柄透明，叠加绘制小圆点。"""
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        p = palette()
+        painter = QPainter(self)
+        paint_round_slider_handle(self, painter, p["text_strong"], p["accent"])
+        painter.end()
 
 
 class ControlBar(QWidget):
@@ -98,7 +109,7 @@ class ControlBar(QWidget):
         left.setSpacing(m.s(6))
         self.mute_btn = IconButton("volume", tr("静音"))
         self.mute_btn.clicked.connect(self._on_mute_clicked)
-        self.volume_slider = QSlider(Qt.Orientation.Horizontal)
+        self.volume_slider = RoundHandleSlider(Qt.Orientation.Horizontal)
         self.volume_slider.setObjectName("volumeSlider")
         self.volume_slider.setRange(0, 100)
         self.volume_slider.setValue(100)

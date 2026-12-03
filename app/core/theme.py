@@ -267,10 +267,10 @@ QSlider::groove:horizontal {{ background: @border@; height: @slider@px; border-r
 QSlider::sub-page:horizontal {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 @accent@,stop:1 @accent2@); border-radius: @slider@px; }}
 QSlider::add-page:horizontal {{ background: @border@; border-radius: @slider@px; }}
 QSlider::handle:horizontal {{
-    background: @text_strong@; width: @handle@px; height: @handle@px;
-    margin: -@handlegap@px 0; border-radius: @handle@px; border: 1px solid @accent@;
+    background: transparent; border: none; width: @handle@px; height: @handle@px;
+    margin: -@handlegap@px 0;
 }}
-QSlider::handle:horizontal:hover {{ background: @accent@; }}
+/* 手柄由 paint_round_slider_handle 绘制为小圆点，Windows 样式忽略 border-radius。 */
 QSlider#volumeSlider {{ min-width: @volw@px; max-width: @volw@px; }}
 QLabel#volumeValue {{ min-width: @voll@px; max-width: @voll@px; color: @muted@; font-size: @fs0@px; }}
 QTreeWidget, QListWidget, QTableWidget {{
@@ -372,7 +372,7 @@ def build_stylesheet(code: Optional[str] = None, metrics=None) -> str:
         "gap": px(6), "btn": px(32), "btnsm": px(26), "inputh": px(26), "dlgbtnw": px(64),
         "winbtn": px(30), "winh": px(30),
         "r4": px(4), "r6": px(6), "r8": px(9), "r10": px(12), "r12": px(14),
-        "ind": px(15), "slider": px(5), "handle": px(13), "handlegap": px(5),
+        "ind": px(15), "slider": px(5), "handle": px(9), "handlegap": px(2),
         "volw": px(84), "voll": px(46), "progressh": px(16), "scroll": px(9),
         "star": star_css,
         "font_family": ui_font_family(),

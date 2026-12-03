@@ -1,4 +1,4 @@
-"""视频显示区：原生窗口容器、拖放打开、双击全屏、滚轮音量。"""
+"""视频显示区：原生窗口容器、拖放打开、双击播放/暂停、滚轮音量。"""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ class PlayerWidget(QFrame):
             event.acceptProposedAction()
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
-        # 仅左键双击触发全屏；右键不做任何处理（也不交给父类）。
+        # 仅左键双击触发播放/暂停；右键不做任何处理（也不交给父类）。
         if event.button() == Qt.MouseButton.LeftButton:
             self.doubleClicked.emit()
             super().mouseDoubleClickEvent(event)

@@ -42,51 +42,39 @@ def make_task(task_id: str, output: str = "", status: str = TaskStatus.WAITING.v
 def test_record_buttons_and_row_click(app: QApplication, metrics) -> None:
     dlg = RecordTasksDialog(metrics)
 
-    # 未勾选任何任务：所有操作按钮禁用
+    # 未选中任何任务：所有操作按钮禁用
     dlg.set_tasks([make_task("t1", "/v/a.ts"), make_task("t2", "/w/b.ts")])
+    dlg.table.clearSelection()
     for name in ("cancel_btn", "edit_btn", "delete_btn", "open_file_btn", "open_dir_btn", "stop_btn"):
-        check(f"未勾选-{name}-禁用", not getattr(dlg, name).isEnabled())
+        check(f"未选中-{name}-禁用", not getattr(dlg, name).isEnabled())
 
-    # 点击数据行 = 勾选（再次点击取消）
-    dlg.table.cellClicked.emit(0, dlg.COL_CHANNEL)
-    check("点击数据行-勾选", dlg.selected_task_ids() == ["t1"])
+    # 单选：单击行即选中该任务，编辑/取消/删除/打开文件/打开目录均可用
+    dlg.table.selectRow(0)
+    check("点击数据行-选中", dlg.selected_task_ids() == ["t1"])
     check("单选-编辑可用", dlg.edit_btn.isEnabled())
+    check("单选-打开文件可用", dlg.open_file_btn.isEnabled())
     check("单选-打开目录可用", dlg.open_dir_btn.isEnabled())
-    dlg.table.cellClicked.emit(0, dlg.COL_CHANNEL)
-    check("再次点击-取消勾选", dlg.selected_task_ids() == [])
-    check("取消勾选后-编辑禁用", not dlg.edit_btn.isEnabled())
 
-    # 多选：编辑禁用；删除/取消可用
-    dlg.table.cellClicked.emit(0, dlg.COL_CHANNEL)
-    dlg.table.cellClicked.emit(1, dlg.COL_CHANNEL)
-    check("多选-勾选两个", len(dlg.selected_task_ids()) == 2)
-    check("多选-编辑禁用", not dlg.edit_btn.isEnabled())
-    check("多选-删除可用", dlg.delete_btn.isEnabled())
-    check("多选-取消可用", dlg.cancel_btn.isEnabled())
+    # 单选模式下切换到另一行，始终只有一个任务被选中
+    dlg.table.selectRow(1)
+    check("切换到另一行-单选", dlg.selected_task_ids() == ["t2"])
+    check("单选-删除可用", dlg.delete_btn.isEnabled())
+    check("单选-取消可用", dlg.cancel_btn.isEnabled())
+    dlg.table.clearSelection()
+    check("清除选中-全部禁用", dlg.selected_task_ids() == []
+          and not dlg.edit_btn.isEnabled() and not dlg.open_dir_btn.isEnabled())
 
-    # 多选且目录不同：打开目录禁用
-    check("多选目录不同-打开目录禁用", not dlg.open_dir_btn.isEnabled())
-
-    # 多选且目录相同：打开目录可用（用全选复选框精确控制勾选）
-    dlg.set_tasks([
-        make_task("s1", "/v/a.ts"), make_task("s2", "/v/b.ts"),
-        make_task("s3", "/v/c.ts"),
-    ])
-    dlg.select_all_cb.setCheckState(Qt.CheckState.Checked)
-    check("多选同目录-打开目录可用", dlg.open_dir_btn.isEnabled())
-
-    # 无 output 的单任务：打开目录禁用
+    # 无 output 的任务：打开目录仍然可用（回退到录制目录）
     dlg.set_tasks([make_task("n1", "")])
-    dlg.table.cellClicked.emit(0, dlg.COL_CHANNEL)
-    check("单选无output-打开目录禁用", not dlg.open_dir_btn.isEnabled())
+    dlg.table.selectRow(0)
+    check("单选无output-打开目录仍可用", dlg.open_dir_btn.isEnabled())
 
-    # 停止：仅勾选含录制中任务时可用
+    # 停止：仅当前选中的任务处于录制中时可用
     dlg.set_tasks([make_task("r1", "/v/r.ts", TaskStatus.RECORDING.value), make_task("w1", "")])
-    dlg.table.cellClicked.emit(0, dlg.COL_CHANNEL)
-    check("勾选录制中-停止可用", dlg.stop_btn.isEnabled())
-    dlg.table.cellClicked.emit(0, dlg.COL_CHANNEL)
-    dlg.table.cellClicked.emit(1, dlg.COL_CHANNEL)
-    check("勾选等待中-停止禁用", not dlg.stop_btn.isEnabled())
+    dlg.table.selectRow(0)
+    check("选中录制中-停止可用", dlg.stop_btn.isEnabled())
+    dlg.table.selectRow(1)
+    check("选中等待中-停止禁用", not dlg.stop_btn.isEnabled())
 
 
 def test_file_dialog_desktop(app: QApplication, metrics) -> None:
@@ -166,13 +154,13 @@ def test_right_double_click_no_fullscreen(app: QApplication, metrics) -> None:
         Qt.MouseButton.RightButton, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier,
     )
     app.sendEvent(w, right_event)
-    check("右键双击不触发全屏", not fired)
+    check("右键双击不触发播放/暂停", not fired)
     left_event = QMouseEvent(
         QMouseEvent.Type.MouseButtonDblClick, pos, global_pos,
         Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
     )
     app.sendEvent(w, left_event)
-    check("左键双击仍触发全屏", bool(fired))
+    check("左键双击触发播放/暂停", bool(fired))
 
 
 def main() -> None:

@@ -337,12 +337,18 @@ def test_task_table_tooltips() -> None:
     expected = {
         "录制内容": (dlg.COL_CONTENT, content),
         "时间区间": (dlg.COL_TIME, f"{task.start_time}\n→ {task.end_time}"),
-        "输出文件": (dlg.COL_OUTPUT, output),
+        "输出目录": (dlg.COL_OUTPUT_DIR, os.path.dirname(output)),
+        "输出文件": (dlg.COL_OUTPUT_FILE, output),
     }
     for name, (column, text) in expected.items():
         item = dlg.table.item(0, column)
         check(f"{name}悬浮显示全文", item is not None and item.toolTip() == text,
               item.toolTip() if item else "no item")
+    check("输出列拆分为目录与纯文件名",
+          dlg.table.item(0, dlg.COL_OUTPUT_DIR).text() == os.path.dirname(output)
+          and dlg.table.item(0, dlg.COL_OUTPUT_FILE).text() == os.path.basename(output),
+          f"{dlg.table.item(0, dlg.COL_OUTPUT_DIR).text()} | "
+          f"{dlg.table.item(0, dlg.COL_OUTPUT_FILE).text()}")
 
 
 # ---------- 需求4：无媒体禁用按钮 ----------

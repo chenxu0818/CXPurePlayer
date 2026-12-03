@@ -50,7 +50,10 @@ from .properties_dialog import PropertiesDialog
 from .record_dialog import RecordDialog, RecordTasksDialog
 from .screenshot_dialogs import ContinuousDialog, ThumbnailDialog
 from .settings_dialog import SettingsDialog
-from .widget_utils import app_pixmap, auto_retranslate, mark_dynamic, set_window_icon, translate_standard_buttons
+from .widget_utils import (
+    app_pixmap, auto_retranslate, mark_dynamic, paint_round_slider_handle,
+    set_window_icon, translate_standard_buttons,
+)
 
 class SeekSlider(QSlider):
     """进度条：点击任意位置直接跳转，拖拽同样按绝对位置定位。"""
@@ -81,8 +84,8 @@ class SeekSlider(QSlider):
 
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)
-        if not self._chapter_starts or self._chapter_duration <= 0 or self.maximum() <= self.minimum():
-            return
+        p = palette()
+        painter = QPainter(self)
         opt = QStyleOptionSlider()
         self.initStyleOption(opt)
         groove = self.style().subControlRect(
@@ -91,20 +94,19 @@ class SeekSlider(QSlider):
         handle = self.style().subControlRect(
             QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle, self
         )
-        span = groove.width() - handle.width()
-        if span <= 0:
-            return
-        p = palette()
-        painter = QPainter(self)
-        pen = QPen(QColor(p["accent"]), 2)
-        painter.setPen(pen)
-        x0 = groove.left() + handle.width() // 2
-        y = groove.center().y()
-        height = max(6, groove.height() // 2)
-        for start in self._chapter_starts:
-            ratio = max(0.0, min(1.0, start / self._chapter_duration))
-            x = x0 + int(round(span * ratio))
-            painter.drawLine(x, y - height // 2, x, y + height // 2)
+        if (self._chapter_starts and self._chapter_duration > 0
+                and self.maximum() > self.minimum()):
+            span = groove.width() - handle.width()
+            if span > 0:
+                painter.setPen(QPen(QColor(p["accent"]), 2))
+                x0 = groove.left() + handle.width() // 2
+                y = groove.center().y()
+                height = max(6, groove.height() // 2)
+                for start in self._chapter_starts:
+                    ratio = max(0.0, min(1.0, start / self._chapter_duration))
+                    x = x0 + int(round(span * ratio))
+                    painter.drawLine(x, y - height // 2, x, y + height // 2)
+        paint_round_slider_handle(self, painter, p["text_strong"], p["accent"])
         painter.end()
 
     def _value_from_x(self, x: float) -> int:
@@ -564,7 +566,7 @@ class MainWindow(QMainWindow):
         self.control.effects_btn.clicked.connect(self._toggle_osd)
 
         self.player_widget.filesDropped.connect(self._open_paths)
-        self.player_widget.doubleClicked.connect(self._toggle_fullscreen)
+        self.player_widget.doubleClicked.connect(self._toggle_play)
         self.player_widget.wheelVolume.connect(
             lambda delta: self.player.set_volume(self.player.state.volume + delta)
         )
@@ -1427,15 +1429,27 @@ class MainWindow(QMainWindow):
             self._open_folder_of(task.output, open_file=True)
 
     def _task_open_dir(self, task_id: str) -> None:
+        """打开任务目录：任何任务都可用，无输出文件时回退到任务/全局录制目录。"""
         task = self.recorder.find(task_id)
-        if task and task.output and os.path.isfile(task.output):
-            self._open_folder_of(task.output)
+        if not task:
+            return
+        target = os.path.dirname(task.output) if task.output else ""
+        target = target or task.record_dir or self.settings.record_dir
+        if not target:
+            self._update_status(tr("文件不存在"))
+            return
+        try:
+            os.makedirs(target, exist_ok=True)
+        except OSError:
+            pass
+        self._open_folder_of(target)
 
     def _open_folder_of(self, path: str, open_file: bool = False) -> None:
         if not os.path.exists(path):
             self._update_status(tr("文件不存在"))
             return
-        target = path if open_file else os.path.dirname(path)
+        # 传入的 path 可能本身就是目录（任务录制目录），此时不应再取父目录。
+        target = path if open_file or os.path.isdir(path) else os.path.dirname(path)
         if sys.platform.startswith("win"):
             os.startfile(target)  # type: ignore[attr-defined]
         else:

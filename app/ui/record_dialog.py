@@ -515,9 +515,9 @@ class RecordTasksDialog(QDialog):
     taskOpenFile = Signal(str)
     taskOpenDir = Signal(str)
 
-    # 表格列索引：选择 / 创建时间 / 状态 / 录制频率 / 电视台 / 录制内容 / 时间区间 / 输出文件
-    (COL_SELECT, COL_CREATED, COL_STATUS, COL_FREQ, COL_CHANNEL,
-     COL_CONTENT, COL_TIME, COL_OUTPUT) = range(8)
+    # 表格列索引：创建时间 / 状态 / 录制频率 / 电视台 / 录制内容 / 时间区间 / 输出目录 / 输出文件
+    (COL_CREATED, COL_STATUS, COL_FREQ, COL_CHANNEL,
+     COL_CONTENT, COL_TIME, COL_OUTPUT_DIR, COL_OUTPUT_FILE) = range(8)
 
     def __init__(self, metrics, parent=None) -> None:
         super().__init__(parent)
@@ -525,9 +525,9 @@ class RecordTasksDialog(QDialog):
         self._tasks: list[RecordTask] = []
         self.setWindowTitle(tr("录制任务"))
         set_window_icon(self)
-        # 新增创建时间列后加宽窗口，保证各列文字不挤叠。
-        self.setMinimumSize(metrics.s(980), metrics.s(440))
-        self.resize(metrics.s(1120), metrics.s(480))
+        # 输出拆成目录与文件名两列后进一步加宽，保证路径与时间区间完整显示。
+        self.setMinimumSize(metrics.s(1120), metrics.s(460))
+        self.resize(metrics.s(1300), metrics.s(500))
         self._build()
         self.retranslate()
 
@@ -536,10 +536,6 @@ class RecordTasksDialog(QDialog):
         layout = QVBoxLayout(self)
 
         top = QHBoxLayout()
-        self.select_all_cb = QCheckBox(tr("全选"))
-        self.select_all_cb.setTristate(True)
-        self.select_all_cb.stateChanged.connect(self._on_select_all)
-        top.addWidget(self.select_all_cb)
         top.addStretch(1)
         self.new_btn = compact_button(QPushButton(tr("新建录制任务")), m)
         self.new_btn.setObjectName("primaryButton")
@@ -551,22 +547,21 @@ class RecordTasksDialog(QDialog):
         self.table.setHorizontalHeaderLabels(self._headers())
         header = self.table.horizontalHeader()
         for column, width in (
-            (self.COL_SELECT, 52), (self.COL_CREATED, 164), (self.COL_STATUS, 86),
-            (self.COL_FREQ, 80), (self.COL_CHANNEL, 140), (self.COL_CONTENT, 130),
-            (self.COL_TIME, 220),
+            (self.COL_CREATED, 148), (self.COL_STATUS, 76), (self.COL_FREQ, 76),
+            (self.COL_CHANNEL, 120), (self.COL_CONTENT, 150), (self.COL_TIME, 250),
+            (self.COL_OUTPUT_DIR, 230),
         ):
             self.table.setColumnWidth(column, m.s(width))
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
-        header.setSectionResizeMode(self.COL_OUTPUT, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(self.COL_OUTPUT_FILE, QHeaderView.ResizeMode.Stretch)
+        # 时间区间占两行，长路径允许折行，固定行高避免内容被裁掉。
+        self.table.verticalHeader().setDefaultSectionSize(m.s(52))
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         # 主题为深色，Qt 默认交替行浅色底会让浅色文字看不清，统一使用主题底色。
         self.table.setAlternatingRowColors(False)
         self.table.itemSelectionChanged.connect(self._update_action_buttons)
-        self.table.itemChanged.connect(self._on_item_changed)
-        # 点击数据行 = 切换该行勾选（与复选框一致），便于批量选择。
-        self.table.cellClicked.connect(self._on_cell_clicked)
         layout.addWidget(self.table, 1)
 
         actions = QHBoxLayout()
@@ -602,12 +597,11 @@ class RecordTasksDialog(QDialog):
 
     def _headers(self) -> list[str]:
         return [tr(key) for key in (
-            "选择", "创建时间", "状态", "录制频率", "电视台", "录制内容", "时间区间", "输出文件"
+            "创建时间", "状态", "录制频率", "电视台", "录制内容", "时间区间", "输出目录", "输出文件"
         )]
 
     def retranslate(self) -> None:
         self.setWindowTitle(tr("录制任务"))
-        self.select_all_cb.setText(tr("全选"))
         self.new_btn.setText(tr("新建录制任务"))
         for attr, label in (
             ("stop_btn", "停止"), ("cancel_btn", "取消"), ("edit_btn", "编辑"),
@@ -624,152 +618,105 @@ class RecordTasksDialog(QDialog):
         self._render()
 
     def _render(self) -> None:
-        # 任务状态刷新会频繁重建表格，先记住勾选的任务，渲染后恢复。
-        checked = set(self.selected_task_ids())
+        # 任务状态刷新会频繁重建表格，先记住选中任务，渲染后恢复选中。
+        selected_id = self._current_task_id()
         self.table.blockSignals(True)
         self.table.setRowCount(0)
         for task in self._tasks:
             row = self.table.rowCount()
             self.table.insertRow(row)
-            select = QTableWidgetItem()
-            select.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
-            select.setCheckState(
-                Qt.CheckState.Checked if task.id in checked else Qt.CheckState.Unchecked
-            )
-            select.setData(Qt.ItemDataRole.UserRole, task.id)
-            self.table.setItem(row, self.COL_SELECT, select)
             color = {
                 TaskStatus.RECORDING.value: "#ff5d73",
                 TaskStatus.COMPLETED.value: "#37d39b",
                 TaskStatus.WAITING.value: "#ffb454",
             }.get(task.status, "#8d97a5")
+            output = task.output or ""
+            directory = os.path.dirname(output) if output else task.record_dir
+            filename = os.path.basename(output) if output else ""
             values = [
                 task.created_at or "--", tr(task.status),
                 tr(frequency_label(task.frequency)), task.channel, task.content,
-                f"{task.start_time}\n→ {task.end_time}", task.output or "--",
+                f"{task.start_time}\n→ {task.end_time}", directory or "--", filename or "--",
             ]
             for column, value in zip(
                 (self.COL_CREATED, self.COL_STATUS, self.COL_FREQ, self.COL_CHANNEL,
-                 self.COL_CONTENT, self.COL_TIME, self.COL_OUTPUT), values
+                 self.COL_CONTENT, self.COL_TIME, self.COL_OUTPUT_DIR, self.COL_OUTPUT_FILE),
+                values,
             ):
                 cell = QTableWidgetItem(value)
                 cell.setData(Qt.ItemDataRole.UserRole, task.id)
                 if column == self.COL_STATUS:
                     cell.setForeground(QColor(color))
-                if column in (self.COL_CONTENT, self.COL_TIME, self.COL_OUTPUT):
-                    # 列宽不足或时间区间换行被截断时，悬浮展示完整文本。
+                if column in (self.COL_CONTENT, self.COL_TIME,
+                              self.COL_OUTPUT_DIR, self.COL_OUTPUT_FILE):
+                    cell.setTextAlignment(
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                        | Qt.TextFlag.TextWordWrap
+                    )
+                if column in (self.COL_CONTENT, self.COL_TIME):
                     cell.setToolTip(value)
+                elif column == self.COL_OUTPUT_DIR:
+                    cell.setToolTip(directory or task.record_dir or "--")
+                elif column == self.COL_OUTPUT_FILE:
+                    cell.setToolTip(output or "--")
                 self.table.setItem(row, column, cell)
         self.table.blockSignals(False)
-        self._sync_select_all()
-        self._update_action_buttons()
+        if selected_id:
+            for row, task in enumerate(self._tasks):
+                if task.id == selected_id:
+                    self.table.selectRow(row)
+                    break
+        else:
+            self._update_action_buttons()
 
     def selected_task_ids(self) -> list[str]:
-        ids: list[str] = []
-        for row in range(self.table.rowCount()):
-            item = self.table.item(row, self.COL_SELECT)
-            if item is not None and item.checkState() == Qt.CheckState.Checked:
-                ids.append(str(item.data(Qt.ItemDataRole.UserRole)))
-        return ids
+        """当前选中行的任务 id（单选，最多一个）。"""
+        row = self.table.currentRow()
+        if row < 0 or not self.table.selectionModel().isSelected(
+            self.table.model().index(row, self.COL_STATUS)
+        ):
+            return []
+        item = self.table.item(row, self.COL_STATUS)
+        return [str(item.data(Qt.ItemDataRole.UserRole))] if item else []
 
     def _current_task_id(self) -> str:
-        row = self.table.currentRow()
-        if row < 0:
-            return ""
-        item = self.table.item(row, self.COL_STATUS)
-        return str(item.data(Qt.ItemDataRole.UserRole)) if item else ""
-
-    def _sync_select_all(self) -> None:
-        total = self.table.rowCount()
-        checked = len(self.selected_task_ids())
-        if total == 0 or checked == 0:
-            state = Qt.CheckState.Unchecked
-        elif checked == total:
-            state = Qt.CheckState.Checked
-        else:
-            state = Qt.CheckState.PartiallyChecked
-        self.select_all_cb.blockSignals(True)
-        self.select_all_cb.setCheckState(state)
-        self.select_all_cb.blockSignals(False)
-
-    def _on_select_all(self, state: int) -> None:
-        checked = Qt.CheckState.Checked if state == Qt.CheckState.Checked.value else Qt.CheckState.Unchecked
-        self.table.blockSignals(True)
-        for row in range(self.table.rowCount()):
-            item = self.table.item(row, self.COL_SELECT)
-            if item is not None:
-                item.setCheckState(checked)
-        self.table.blockSignals(False)
-        self._update_action_buttons()
-
-    def _on_item_changed(self, item: QTableWidgetItem) -> None:
-        if item.column() != self.COL_SELECT:
-            return
-        self._sync_select_all()
-        self._update_action_buttons()
-
-    def _on_cell_clicked(self, row: int, column: int) -> None:
-        """点击数据行等价于点击复选框：再次点击取消选择。
-
-        点击复选框列本身交给 Qt 的 itemChanged 处理（避免双重翻转）；
-        点击其它列时手动翻转勾选状态，并让 itemChanged 触发按钮刷新。
-        """
-        if column == self.COL_SELECT:
-            return
-        item = self.table.item(row, self.COL_SELECT)
-        if item is None:
-            return
-        checked = item.checkState() == Qt.CheckState.Checked
-        item.setCheckState(
-            Qt.CheckState.Unchecked if checked else Qt.CheckState.Checked
-        )
+        ids = self.selected_task_ids()
+        return ids[0] if ids else ""
 
     def _selected_tasks(self) -> list[RecordTask]:
-        ids = set(self.selected_task_ids())
-        return [task for task in self._tasks if task.id in ids]
+        task_id = self._current_task_id()
+        return [task for task in self._tasks if task.id == task_id]
 
     def _update_action_buttons(self) -> None:
-        """按钮启用规则完全依据勾选集合，与当前焦点行无关。
-
-        - 未勾选任何任务：停止/取消/编辑/删除/打开文件/打开目录 全部禁用；
-        - 勾选多个任务：编辑禁用、打开目录仅在所有输出文件处于同一目录时可用；
-        - 勾选单个任务：按任务状态与输出文件决定是否可用。
-        """
+        """所有按钮只依据当前选中行；打开目录对任何任务都可用。"""
         tasks = self._selected_tasks()
-        count = len(tasks)
-        recording = any(task.status == TaskStatus.RECORDING.value for task in tasks)
-        dirs = {
-            os.path.dirname(task.output)
-            for task in tasks if task.output
-        }
-        self.stop_btn.setEnabled(count > 0 and recording)
-        self.cancel_btn.setEnabled(count > 0)
-        self.edit_btn.setEnabled(count == 1)
-        self.delete_btn.setEnabled(count > 0)
-        self.open_file_btn.setEnabled(count > 0)
-        self.open_dir_btn.setEnabled(count > 0 and len(dirs) == 1)
+        task = tasks[0] if tasks else None
+        recording = task is not None and task.status == TaskStatus.RECORDING.value
+        self.stop_btn.setEnabled(recording)
+        self.cancel_btn.setEnabled(task is not None)
+        self.edit_btn.setEnabled(task is not None)
+        self.delete_btn.setEnabled(task is not None)
+        self.open_file_btn.setEnabled(task is not None and bool(task.output))
+        # 等待中/已完成任务可能还没有输出文件，仍允许打开其录制目录。
+        self.open_dir_btn.setEnabled(task is not None)
 
     def _delete_selected(self) -> None:
-        ids = self.selected_task_ids()
-        if ids:
-            self.taskDeleteSelected.emit(ids)
+        task_id = self._current_task_id()
+        if task_id:
+            self.taskDeleteSelected.emit([task_id])
 
     def _emit_checked(self, signal: Signal) -> None:
-        """对勾选的每个任务逐个发出信号（停止/取消/打开文件）。"""
-        for task_id in self.selected_task_ids():
+        """对当前选中任务发出信号（停止/取消/打开文件）。"""
+        task_id = self._current_task_id()
+        if task_id:
             signal.emit(task_id)
 
     def _emit_single(self, signal: Signal) -> None:
-        """仅当恰好勾选一个任务时发出信号（编辑）。"""
-        ids = self.selected_task_ids()
-        if len(ids) == 1:
-            signal.emit(ids[0])
+        """编辑只作用于当前选中任务。"""
+        self._emit_checked(signal)
 
     def _open_dirs(self) -> None:
-        """打开目录：勾选任务输出文件同处一个目录时，打开该目录。"""
-        tasks = self._selected_tasks()
-        dirs = {os.path.dirname(task.output) for task in tasks if task.output}
-        if len(dirs) != 1:
-            return
-        # 用任一任务 id 触发；主窗口按该任务 output 的目录打开。
-        self.taskOpenDir.emit(tasks[0].id)
+        """打开目录：任何任务都可用，主窗口按输出目录或任务录制目录打开。"""
+        task_id = self._current_task_id()
+        if task_id:
+            self.taskOpenDir.emit(task_id)

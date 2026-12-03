@@ -207,7 +207,7 @@ class ContinuousDialog(_BaseSnapshotDialog):
         self.interval_mode.addItem(tr("按帧"), "frame")
         self.interval = centered_spinbox(QSpinBox(), metrics)
         self.interval.setRange(1, 600)
-        self.interval.setValue(1)
+        self.interval.setValue(60)
         self.interval_unit = QLabel(tr("秒"))
         self.interval_unit.setObjectName("small")
         self.interval_mode.currentIndexChanged.connect(self._update_interval_unit)
