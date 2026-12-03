@@ -520,6 +520,31 @@ class _ElideItemDelegate(QStyledItemDelegate):
         super().paint(painter, opt, index)
 
 
+def _elide_prefix(text: str, font_metrics, width: int) -> str:
+    """尽量显示原文前缀，仅当确实放不下时用三个点代替其余部分。"""
+    if width <= 0:
+        return ""
+    if font_metrics.horizontalAdvance(text) <= width:
+        return text
+    dots = "..."
+    room = max(0, width - font_metrics.horizontalAdvance(dots))
+    cut = 0
+    while cut < len(text) and font_metrics.horizontalAdvance(text[:cut + 1]) <= room:
+        cut += 1
+    return text[:cut] + dots
+
+
+class _OutputDirElideDelegate(_ElideItemDelegate):
+    """输出目录列：从开头逐字显示，放不下的部分才用 `...` 代替。"""
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        if opt.text:
+            opt.text = _elide_prefix(opt.text, opt.fontMetrics, max(0, opt.rect.width() - 8))
+        super().paint(painter, opt, index)
+
+
 class RecordTasksDialog(QDialog):
     """独立的录制任务列表窗口：任务管理从 IPTV 抽屉页移入 IPTV 菜单。"""
 
@@ -556,10 +581,9 @@ class RecordTasksDialog(QDialog):
         self.table.setHorizontalHeaderLabels(self._headers())
         # 所有字段统一单行：宽度不足时用省略号截断，悬浮仍可看到完整文本。
         self.table.setItemDelegate(_ElideItemDelegate(self.table))
-        # 输出目录路径通常很长：中间省略，保留盘符与末级目录名，避免只剩盘符。
+        # 输出目录路径通常很长：尽量显示开头，剩余部分才用三个点代替。
         self.table.setItemDelegateForColumn(
-            self.COL_OUTPUT_DIR,
-            _ElideItemDelegate(self.table, Qt.TextElideMode.ElideMiddle),
+            self.COL_OUTPUT_DIR, _OutputDirElideDelegate(self.table)
         )
         header = self.table.horizontalHeader()
         for column, width in (

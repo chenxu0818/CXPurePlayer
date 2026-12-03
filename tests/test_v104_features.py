@@ -4,13 +4,16 @@ from __future__ import annotations
 import inspect
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QHeaderView
 
 from app.core.models import RecordTask, TaskStatus
 from app.core.theme import build_stylesheet
 from app.core.ui_scale import Metrics
 from app.ui.main_window import MainWindow
-from app.ui.record_dialog import RecordTasksDialog
+from app.ui.record_dialog import (
+    RecordTasksDialog, _elide_prefix, _OutputDirElideDelegate,
+)
 from app.ui.screenshot_dialogs import ContinuousDialog
 
 
@@ -23,6 +26,16 @@ def test_double_click_toggles_play_pause() -> None:
     source = inspect.getsource(MainWindow._connect_signals)
     assert "self.player_widget.doubleClicked.connect(self._toggle_play)" in source
     assert "self.player_widget.doubleClicked.connect(self._toggle_fullscreen)" not in source
+
+
+def test_output_dir_elides_prefix_with_three_dots(app: QApplication) -> None:
+    text = r"D:\app\CXPurePlayer\dist\record\afternoon\2026-11-26_20-24-13.ts"
+    fm = QFontMetrics(app.font())
+    assert _elide_prefix(text, fm, 5000) == text
+    elided = _elide_prefix(text, fm, 120)
+    assert elided.endswith("...")
+    assert elided[:-3] and text.startswith(elided[:-3])
+    assert elided.startswith("D:")
 
 
 def test_record_table_single_selection_and_split_output(app: QApplication, metrics: Metrics) -> None:
@@ -46,9 +59,9 @@ def test_record_table_single_selection_and_split_output(app: QApplication, metri
     assert dlg.table.verticalHeader().defaultSectionSize() == metrics.s(30)
     assert "\\n" not in dlg.table.item(0, dlg.COL_TIME).text()
     assert dlg.table.itemDelegate() is not None
-    # 输出目录过宽时中间省略，保留盘符与末级目录名；其余字段仍为右侧省略。
+    # 输出目录从开头逐字显示，剩余部分才用三个点代替；其余字段仍为右侧省略。
     dir_delegate = dlg.table.itemDelegateForColumn(dlg.COL_OUTPUT_DIR)
-    assert dir_delegate.mode == Qt.TextElideMode.ElideMiddle
+    assert isinstance(dir_delegate, _OutputDirElideDelegate)
     assert dlg.table.itemDelegate().mode == Qt.TextElideMode.ElideRight
 
     # 已完成任务不可编辑；其他状态可编辑。
