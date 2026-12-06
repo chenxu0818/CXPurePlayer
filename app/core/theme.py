@@ -148,6 +148,51 @@ def _starfield_image() -> str:
     return path
 
 
+# 勾选标记改为「选择」而非纯色填充：PNG 图标由 QPainter 绘制，避免依赖 QtSvg 插件。
+_indicator_icons: Dict[tuple, str] = {}
+
+
+def _indicator_icon(kind: str, color: str, size: int) -> str:
+    """生成复选框对勾 / 单选框圆点图标，按颜色与尺寸缓存。"""
+    key = (kind, color, size)
+    cached = _indicator_icons.get(key)
+    if cached and os.path.isfile(cached):
+        return cached
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPen
+
+    image = QImage(size, size, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(color))
+    if kind == "check":
+        pen = QPen(QColor(color))
+        pen.setWidth(max(2, size // 5))
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.drawPolyline([
+            QPointF(size * 0.20, size * 0.52),
+            QPointF(size * 0.43, size * 0.74),
+            QPointF(size * 0.82, size * 0.27),
+        ])
+    else:
+        radius = size * 0.28
+        painter.drawEllipse(
+            QPointF(size / 2, size / 2), radius, radius
+        )
+    painter.end()
+    path = os.path.join(
+        tempfile.gettempdir(),
+        "cxp_indicator_%s_%s_%d.png" % (kind, color.lstrip("#"), size),
+    )
+    image.save(path)
+    _indicator_icons[key] = path
+    return path
+
+
 # 现代互联网风格样式模板；占位符由 build_stylesheet 替换
 _CSS = """
 QWidget {{
@@ -260,8 +305,10 @@ QCheckBox::indicator, QRadioButton::indicator {{
     border-radius: @r4@px; background: @input@;
 }}
 QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
-    background: @accent@; border-color: @accent_hover@;
+    background: @input@; border-color: @accent@;
 }}
+QCheckBox::indicator:checked {{ image: url('@checkicon@'); }}
+QRadioButton::indicator:checked {{ image: url('@radioicon@'); }}
 QRadioButton::indicator {{ border-radius: @ind@px; }}
 QSlider::groove:horizontal {{ background: @border@; height: @slider@px; border-radius: @slider@px; }}
 QSlider::sub-page:horizontal {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 @accent@,stop:1 @accent2@); border-radius: @slider@px; }}
@@ -362,6 +409,13 @@ def build_stylesheet(code: Optional[str] = None, metrics=None) -> str:
         except Exception:
             star_css = ""
 
+    icon_size = max(5, px(15) - 2)
+    try:
+        check_icon = _indicator_icon("check", p["accent"], icon_size).replace("\\", "/")
+        radio_icon = _indicator_icon("radio", p["accent"], icon_size).replace("\\", "/")
+    except Exception:
+        check_icon = radio_icon = ""
+
     replacements = {
         "bg": p["bg"], "panel": p["panel"], "panel_alt": p["panel_alt"],
         "border": p["border"], "text": p["text"], "text_strong": p["text_strong"],
@@ -380,6 +434,7 @@ def build_stylesheet(code: Optional[str] = None, metrics=None) -> str:
         "ind": px(15), "slider": px(5), "handle": px(9), "handlegap": px(2),
         "volw": px(84), "voll": px(46), "progressh": px(16), "scroll": px(9),
         "star": star_css,
+        "checkicon": check_icon, "radioicon": radio_icon,
         "font_family": ui_font_family(),
     }
     css = _CSS

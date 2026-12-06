@@ -1,6 +1,14 @@
-"""分节式文件信息格式化：General / Video / Audio / Text / Chapters 分节输出。
+"""分节式文件信息格式化：General / Video / Audio / Text / Menu 分节输出。
 
-所有字段来自 libmpv 提供的 MediaInfo，不依赖任何 GPL 工具。
+所有字段来自 MediaInfo，不依赖任何 GPL 工具。
+
+属性报告规则（v1.0.7，按 PotPlayer / MediaInfo 参考样式）：
+- 严格按 MediaInfo 原生段落分节，各节字段互不混合——video 与 audio 的
+  同名字段各归各节，不跨段合并。
+- 字段以参考报告为主（详见 _FIELD_WHITELIST），另保留参考没有但重要的
+  信息（色彩、帧数、延迟、语言、默认/强制标记等）；内部统计字段不展示。
+- 同一字段的多种写法只保留一条，优先参考中的写法（ID 带十六进制、
+  Duration 到秒、码率带单位、Stream size 带百分比等）。
 """
 
 from __future__ import annotations
@@ -13,32 +21,46 @@ from .models import MediaInfo, StreamInfo
 
 _KEY_WIDTH = 34  # 左对齐字段宽度
 
-# 属性窗口按 MediaInfo 风格分节展示，只保留这些常用字段。
+# 属性窗口按 PotPlayer 参考报告的字段集展示；另保留参考没有但重要的信息。
 # 顺序沿用 MediaInfo 原生报告中的出现顺序，不在此处重排。
 _FIELD_WHITELIST: dict[str, tuple[str, ...]] = {
     "General": (
-        "Unique ID", "Complete name", "Format", "Format version", "File size",
-        "Duration", "Overall bit rate", "Frame rate", "Encoded date",
-        "Writing application", "Writing library",
+        "ID", "Complete name", "Format", "Format/Info", "File size",
+        "Duration", "Overall bit rate mode", "Overall bit rate", "Frame rate",
+        # 参考没有但重要
+        "Unique ID", "Frame count", "Encoded date", "File creation date (local)",
+        "File last modification date (local)", "Writing application", "Writing library",
     ),
     "Video": (
-        "ID", "Format", "Format/Info", "Format profile", "Format settings",
+        "ID", "Menu ID", "Format", "Format/Info", "Format profile", "Format settings",
         "Format settings, CABAC", "Format settings, Reference frames", "Codec ID",
-        "Duration", "Bit rate", "Width", "Height", "Display aspect ratio",
-        "Frame rate mode", "Frame rate", "Color space", "Chroma subsampling",
-        "Bit depth", "Scan type", "Bits/(Pixel*Frame)", "Stream size",
-        "Writing library", "Encoding settings", "Default", "Forced",
+        "Duration", "Bit rate", "Maximum bit rate", "Width", "Height",
+        "Display aspect ratio", "Frame rate", "Color space", "Chroma subsampling",
+        "Bit depth", "Scan type", "Scan type, store method", "Scan order",
+        "Bits/(Pixel*Frame)", "Stream size",
+        # 参考没有但重要
+        "Frame rate mode", "Frame count", "Color primaries", "Transfer characteristics",
+        "Matrix coefficients", "Color range", "Chroma location",
+        "Delay relative to video", "Language", "Title", "Default", "Forced",
+        "Writing library", "Encoding settings",
     ),
     "Audio": (
-        "ID", "Format", "Format/Info", "Commercial name", "Codec ID", "Duration",
-        "Bit rate mode", "Bit rate", "Channel(s)", "Channel layout",
-        "Sampling rate", "Frame rate", "Compression mode", "Stream size",
-        "Language", "Service kind", "Default", "Forced",
+        "ID", "Menu ID", "Format", "Format/Info", "Format version", "Format profile",
+        "Commercial name", "Codec ID", "Duration", "Bit rate mode", "Bit rate",
+        "Maximum bit rate", "Channel(s)", "Channel layout", "Sampling rate",
+        "Frame rate", "Compression mode", "Delay relative to video", "Stream size",
+        "Service kind",
+        # 参考没有但重要
+        "Channel positions", "Language", "Title", "Default", "Forced",
     ),
     "Text": (
         "ID", "Format", "Codec ID", "Codec ID/Info", "Duration", "Bit rate",
         "Frame rate", "Count of elements", "Stream size", "Language",
         "Default", "Forced",
+    ),
+    "Menu": (
+        "ID", "Menu ID", "Format", "Duration", "List",
+        "Service name", "Service provider", "Service type",
     ),
 }
 
@@ -72,7 +94,7 @@ def _is_plain_number(value: str) -> bool:
 
 
 def _preferred_value(key: str, values: list[str]) -> str:
-    """同一字段的多种表示只保留一条，优先贴合 MediaInfo 常用展示。"""
+    """同一字段的多种表示只保留一条，优先贴合 PotPlayer 参考写法。"""
     unique = list(dict.fromkeys(v.strip() for v in values if v.strip()))
     if not unique:
         return ""
@@ -80,29 +102,32 @@ def _preferred_value(key: str, values: list[str]) -> str:
         return unique[0]
 
     low = key.strip().lower()
-    # ID / Unique ID / Menu ID：保留十进制主值，不再附 (0x...) 变体。
+    # ID / Unique ID / Menu ID：参考保留十进制 + 十六进制，如 315 (0x13B)。
     if low in ("id", "unique id", "menu id"):
+        for value in unique:
+            if "(0x" in value.lower():
+                return value
         return min(unique, key=lambda v: (len(v), v))
 
-    # 时长在参考样式里只到分钟，不展开到秒/毫秒。
+    # 时长参考写法精确到秒：49 min 47 s / 1 h 23 min 45 s，不用毫秒或冒号形式。
     if low == "duration":
-        for value in unique:
-            text = value.lower()
-            if " h " in text and " min" in text and " s " not in text and " ms" not in text:
-                return value
-        for value in unique:
-            text = value.lower()
-            if " min" in text and " s " not in text and " ms" not in text:
-                return value
-        for value in unique:
-            if re.fullmatch(r"\d{2}:\d{2}:\d{2}\.\d{3}", value):
-                return value
+        for pattern in (
+            r"^\d+ h \d+ min \d+ s$", r"^\d+ min \d+ s$",
+            r"^\d+ h \d+ min$", r"^\d+ min$", r"^\d+ s$",
+            r"^\d{2}:\d{2}:\d{2}\.\d{3}$",
+        ):
+            for value in unique:
+                if re.fullmatch(pattern, value):
+                    return value
 
     keywords = {
         "file size": ("ib", "."),
         "stream size": ("%",),
         "overall bit rate": ("kb/s",),
         "bit rate": ("kb/s",),
+        "maximum bit rate": ("/s",),
+        "overall bit rate mode": ("variable",),
+        "bit rate mode": ("constant",),
         "frame rate mode": ("constant",),
         "frame rate": ("fps",),
         "channel(s)": ("channels",),
@@ -112,7 +137,10 @@ def _preferred_value(key: str, values: list[str]) -> str:
         "height": ("pixels",),
         "bit depth": ("bits",),
         "scan order": ("top field", "bottom field", "frame"),
+        "scan type, store method": ("interleaved fields", "progressive fields"),
         "format settings, reference frames": ("frames",),
+        "delay relative to video": ("ms",),
+        "list": ("(0x",),
         "writing library": ("x264 core",),
     }
     tokens = keywords.get(low, ())
@@ -125,7 +153,8 @@ def _preferred_value(key: str, values: list[str]) -> str:
     def score(value: str) -> tuple[int, int, int]:
         text = value.lower()
         unit = any(marker in text for marker in (
-            "kb/s", "fps", "khz", "mhz", "db", "ms", "pixels", "%", "ib", " frames",
+            "kb/s", "mb/s", "fps", "khz", "mhz", "db", "ms", "pixels", "%", "ib",
+            " frames", "channels",
         ))
         return (
             1 if unit else 0,
@@ -137,15 +166,19 @@ def _preferred_value(key: str, values: list[str]) -> str:
 
 
 def clean_mediainfo_report(text: str) -> str:
-    """把 MediaInfo 原生文本整理成简洁的分节属性报告。
+    """把 MediaInfo 原生文本整理成 PotPlayer 风格的按流分节属性报告。
 
-    去掉统计/内部字段与重复单位表示，同字段只留一条易读值；字段按常用
-    MediaInfo 样式筛选，长字段（如 Encoding settings）原样保留以便换行阅读。
+    - 按 MediaInfo 原生段落分节：General / Video / Audio #n / Text #n / Menu；
+      每段独立处理，字段只在自己段内归并，绝不跨段合并。
+    - 每段只展示 _FIELD_WHITELIST 中的字段（参考报告字段集 + 重要补充），
+      内部统计字段由 _is_noise_key 过滤。
+    - 同一字段的多种写法按 _preferred_value 选一条贴合参考的写法。
+    - Menu 段的章节行（00:00:00.000 : en:Chapter 01）原样保留。
     """
     if not text or not text.strip():
         return ""
 
-    sections: list[tuple[str, list[tuple[str, list[str]]]]] = []
+    sections: list[tuple[str, list[tuple[str, str]]]] = []
     current_title = ""
     current_order: list[str] = []
     current_fields: dict[str, list[str]] = {}
@@ -153,7 +186,10 @@ def clean_mediainfo_report(text: str) -> str:
     def flush() -> None:
         nonlocal current_title, current_order, current_fields
         if current_title and current_order:
-            sections.append((current_title, [(k, current_fields[k]) for k in current_order]))
+            sections.append((
+                current_title,
+                [(key, current_fields[key]) for key in current_order],
+            ))
         current_title = ""
         current_order = []
         current_fields = {}
@@ -162,7 +198,7 @@ def clean_mediainfo_report(text: str) -> str:
         line = raw_line.replace("\r", "").replace("\x00", "").strip()
         if not line:
             continue
-        # 用 " : " 分隔，避免 Menu 段的时间戳 00:00:00.000 被误拆。
+        # 用 " : " 分隔，避免 Menu 时间戳 00:00:00.000 被误拆成标题。
         if " : " not in line:
             flush()
             current_title = line
@@ -174,9 +210,9 @@ def clean_mediainfo_report(text: str) -> str:
             continue
         base = current_title.split("#", 1)[0].strip()
         allowed = _FIELD_WHITELIST.get(base)
-        if allowed is not None and key not in allowed:
-            continue
-        if base == "Menu" and not _MENU_CHAPTER_RE.match(key):
+        # 章节行（时间戳 : 章节名）只在 Menu 段保留，不走字段白名单。
+        is_chapter = base == "Menu" and bool(_MENU_CHAPTER_RE.match(key))
+        if not is_chapter and (allowed is None or key not in allowed):
             continue
         if key not in current_fields:
             current_fields[key] = []
@@ -188,7 +224,13 @@ def clean_mediainfo_report(text: str) -> str:
     for title, ordered in sections:
         output.append(title)
         for key, values in ordered:
-            output.append(f"{key:<{_KEY_WIDTH}} : {_preferred_value(key, values)}")
+            # 同一字段多次出现时只保留一条最佳写法；章节行原样逐条保留。
+            if _MENU_CHAPTER_RE.match(key):
+                for value in dict.fromkeys(values):
+                    # 章节行沿用 MediaInfo 原生样式，不做字段宽度对齐。
+                    output.append(f"{key} : {value}")
+            else:
+                output.append(f"{key:<{_KEY_WIDTH}} : {_preferred_value(key, values)}")
         output.append("")
     return "\n".join(output).strip()
 
