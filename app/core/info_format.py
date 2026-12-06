@@ -5,12 +5,192 @@
 
 from __future__ import annotations
 
+import re
 from math import gcd
 from typing import Dict, List
 
 from .models import MediaInfo, StreamInfo
 
 _KEY_WIDTH = 34  # 左对齐字段宽度
+
+# 属性窗口按 MediaInfo 风格分节展示，只保留这些常用字段。
+# 顺序沿用 MediaInfo 原生报告中的出现顺序，不在此处重排。
+_FIELD_WHITELIST: dict[str, tuple[str, ...]] = {
+    "General": (
+        "Unique ID", "Complete name", "Format", "Format version", "File size",
+        "Duration", "Overall bit rate", "Frame rate", "Encoded date",
+        "Writing application", "Writing library",
+    ),
+    "Video": (
+        "ID", "Format", "Format/Info", "Format profile", "Format settings",
+        "Format settings, CABAC", "Format settings, Reference frames", "Codec ID",
+        "Duration", "Bit rate", "Width", "Height", "Display aspect ratio",
+        "Frame rate mode", "Frame rate", "Color space", "Chroma subsampling",
+        "Bit depth", "Scan type", "Bits/(Pixel*Frame)", "Stream size",
+        "Writing library", "Encoding settings", "Default", "Forced",
+    ),
+    "Audio": (
+        "ID", "Format", "Format/Info", "Commercial name", "Codec ID", "Duration",
+        "Bit rate mode", "Bit rate", "Channel(s)", "Channel layout",
+        "Sampling rate", "Frame rate", "Compression mode", "Stream size",
+        "Language", "Service kind", "Default", "Forced",
+    ),
+    "Text": (
+        "ID", "Format", "Codec ID", "Codec ID/Info", "Duration", "Bit rate",
+        "Frame rate", "Count of elements", "Stream size", "Language",
+        "Default", "Forced",
+    ),
+}
+
+_MENU_CHAPTER_RE = re.compile(r"^\d{2}:\d{2}:\d{2}\.\d{3}$")
+
+
+def _is_noise_key(key: str) -> bool:
+    """MediaInfo 原生报告里的统计/内部字段，属性窗口不需要展示。"""
+    low = key.strip().lower()
+    if low == "count" or low.startswith((
+        "count of stream", "kind of stream", "stream identifier", "chapters_pos_"
+    )):
+        return True
+    if low.endswith(("_list", "_withhint_list")):
+        return True
+    if low in {
+        "audio_channels_total", "codecs video", "audio codecs", "menu codecs",
+        "overallbitrate_precision_min", "overallbitrate_precision_max",
+        "isstreamable", "encoded_library_name", "encoded_library_version",
+    }:
+        return True
+    return False
+
+
+def _is_plain_number(value: str) -> bool:
+    try:
+        float(value.replace(" ", "").replace(",", ""))
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def _preferred_value(key: str, values: list[str]) -> str:
+    """同一字段的多种表示只保留一条，优先贴合 MediaInfo 常用展示。"""
+    unique = list(dict.fromkeys(v.strip() for v in values if v.strip()))
+    if not unique:
+        return ""
+    if len(unique) == 1:
+        return unique[0]
+
+    low = key.strip().lower()
+    # ID / Unique ID / Menu ID：保留十进制主值，不再附 (0x...) 变体。
+    if low in ("id", "unique id", "menu id"):
+        return min(unique, key=lambda v: (len(v), v))
+
+    # 时长在参考样式里只到分钟，不展开到秒/毫秒。
+    if low == "duration":
+        for value in unique:
+            text = value.lower()
+            if " h " in text and " min" in text and " s " not in text and " ms" not in text:
+                return value
+        for value in unique:
+            text = value.lower()
+            if " min" in text and " s " not in text and " ms" not in text:
+                return value
+        for value in unique:
+            if re.fullmatch(r"\d{2}:\d{2}:\d{2}\.\d{3}", value):
+                return value
+
+    keywords = {
+        "file size": ("ib", "."),
+        "stream size": ("%",),
+        "overall bit rate": ("kb/s",),
+        "bit rate": ("kb/s",),
+        "frame rate mode": ("constant",),
+        "frame rate": ("fps",),
+        "channel(s)": ("channels",),
+        "sampling rate": ("khz",),
+        "display aspect ratio": (":",),
+        "width": ("pixels",),
+        "height": ("pixels",),
+        "bit depth": ("bits",),
+        "scan order": ("top field", "bottom field", "frame"),
+        "format settings, reference frames": ("frames",),
+        "writing library": ("x264 core",),
+    }
+    tokens = keywords.get(low, ())
+    if tokens:
+        for value in unique:
+            lowered = value.lower()
+            if all(token in lowered for token in tokens):
+                return value
+
+    def score(value: str) -> tuple[int, int, int]:
+        text = value.lower()
+        unit = any(marker in text for marker in (
+            "kb/s", "fps", "khz", "mhz", "db", "ms", "pixels", "%", "ib", " frames",
+        ))
+        return (
+            1 if unit else 0,
+            -2 if _is_plain_number(value) else 0,
+            min(len(value), 48),
+        )
+
+    return max(unique, key=score)
+
+
+def clean_mediainfo_report(text: str) -> str:
+    """把 MediaInfo 原生文本整理成简洁的分节属性报告。
+
+    去掉统计/内部字段与重复单位表示，同字段只留一条易读值；字段按常用
+    MediaInfo 样式筛选，长字段（如 Encoding settings）原样保留以便换行阅读。
+    """
+    if not text or not text.strip():
+        return ""
+
+    sections: list[tuple[str, list[tuple[str, list[str]]]]] = []
+    current_title = ""
+    current_order: list[str] = []
+    current_fields: dict[str, list[str]] = {}
+
+    def flush() -> None:
+        nonlocal current_title, current_order, current_fields
+        if current_title and current_order:
+            sections.append((current_title, [(k, current_fields[k]) for k in current_order]))
+        current_title = ""
+        current_order = []
+        current_fields = {}
+
+    for raw_line in text.splitlines():
+        line = raw_line.replace("\r", "").replace("\x00", "").strip()
+        if not line:
+            continue
+        # 用 " : " 分隔，避免 Menu 段的时间戳 00:00:00.000 被误拆。
+        if " : " not in line:
+            flush()
+            current_title = line
+            continue
+        key, value = line.split(" : ", 1)
+        key = key.strip()
+        value = value.strip()
+        if not key or not value or _is_noise_key(key):
+            continue
+        base = current_title.split("#", 1)[0].strip()
+        allowed = _FIELD_WHITELIST.get(base)
+        if allowed is not None and key not in allowed:
+            continue
+        if base == "Menu" and not _MENU_CHAPTER_RE.match(key):
+            continue
+        if key not in current_fields:
+            current_fields[key] = []
+            current_order.append(key)
+        current_fields[key].append(value)
+    flush()
+
+    output: list[str] = []
+    for title, ordered in sections:
+        output.append(title)
+        for key, values in ordered:
+            output.append(f"{key:<{_KEY_WIDTH}} : {_preferred_value(key, values)}")
+        output.append("")
+    return "\n".join(output).strip()
 
 
 def _line(key: str, value) -> str:

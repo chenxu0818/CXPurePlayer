@@ -137,6 +137,43 @@ def _frame_positions(
     return [start + (end - start) * ((i + 0.5) / total) for i in range(total)]
 
 
+def _file_hash(path: str) -> str:
+    """截图内容哈希，用于识别 mpv 尚未刷新画面导致的重复帧。"""
+    import hashlib
+
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError:
+        return ""
+    return digest.hexdigest()
+
+
+def _interval_positions(
+    duration: float, current: float, count: int, interval: float,
+    start_mode: str,
+) -> List[float]:
+    """按用户填写的间隔生成时间点，而不是把区间均分成 count 份。
+
+    「当前时间」从当前位置向后取样；「从头开始」从 0 秒向后取样。
+    相邻点过近时直接跳过，避免同一画面被反复截取。
+    """
+    start = max(0.0, current) if start_mode == "current" else 0.0
+    if duration > 0:
+        start = min(start, duration)
+    positions: List[float] = []
+    for index in range(max(1, count)):
+        target = start + index * max(0.0, interval)
+        if duration > 0 and target > duration:
+            break
+        if positions and target - positions[-1] < 0.5:
+            continue
+        positions.append(target)
+    return positions or [start]
+
+
 def _capture_source_frame(player, path: str, include_subtitles: bool) -> bool:
     """以源分辨率、PNG 无损截取一帧。
 
@@ -331,28 +368,51 @@ def continuous_snapshots(
     # 每批连续截图带同一个截图时间戳，避免与其它批次重名
     prefix = _with_timestamp(prefix)
 
-    # 与缩略图一致的均匀取样；begin=全片，current=当前时间点前后
-    window = max(0.0, float(interval)) * maximum if interval_mode == "time" else 0.0
-    positions = _frame_positions(duration, current, maximum, start_mode, window)
+    # 严格按用户填写的间隔取样；按帧时先换算成秒。
+    step = max(0.0, float(interval))
+    if interval_mode == "frame":
+        try:
+            fps = float(player.property("container-fps", 0) or 0)
+        except (TypeError, ValueError):
+            fps = 0.0
+        step = step / fps if fps > 0 else 0.0
+    if step <= 0:
+        return 0, 1
+    positions = _interval_positions(duration, current, maximum, step, start_mode)
 
-    log_info(f"连续截图开始：{maximum} 张 -> {directory}")
+    log_info(f"连续截图开始：{len(positions)} 张 -> {directory}")
 
     was_paused = bool(player.property("pause", True))
     player.pause(True)
     ok_count, fail_count, taken = 0, 0, 0
+    last_hash = ""
     try:
         with tempfile.TemporaryDirectory(prefix="cxp_cont_") as tmp:
             for target in positions:
                 if cancelled() or taken >= maximum:
                     break
-                player.seek(target, absolute=True)
-                _wait_seek(player, target)
                 source = os.path.join(tmp, f"f{taken:04d}.png")
-                if not _capture_source_frame(player, source, include_subtitles):
+                digest = ""
+                for attempt in range(2):
+                    player.seek(target, absolute=True)
+                    _wait_seek(player, target)
+                    # time-pos 更新早于视频帧刷新，留一点时间让 mpv 渲染目标帧。
+                    _pump(120 if attempt == 0 else 200)
+                    if not _capture_source_frame(player, source, include_subtitles):
+                        break
+                    digest = _file_hash(source)
+                    if digest and digest != last_hash:
+                        break
+                    if attempt == 0:
+                        # 疑似截到上一帧：微调位置后重试，避免输出重复图片。
+                        nudge = min(duration - target, 0.04) if duration else 0.04
+                        target = target + max(0.0, nudge)
+                if not digest or digest == last_hash:
                     fail_count += 1
                     taken += 1
                     progress(taken, maximum, "正在截取源图")
                     continue
+                last_hash = digest
                 final = _fmt_path(directory, prefix, taken + 1, "png")
                 # 临时目录通常在 C: 用户目录，导出目录可能在 D:/U 盘等其它卷，
                 # os.replace 跨卷会抛 OSError，必须先复制到目标卷再重命名。

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextOption
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QPushButton, QTextEdit, QVBoxLayout,
 )
 
 from ..core.i18n import tr
-from ..core.info_format import format_media_info
+from ..core.info_format import clean_mediainfo_report, format_media_info
 from ..core.media_info import MediaInfo
 from .dialog_utils import centered_buttons, compact_button
 from .widget_utils import auto_retranslate, set_window_icon, translate_standard_buttons
@@ -29,7 +30,10 @@ class PropertiesDialog(QDialog):
 
         self.text = QTextEdit()
         self.text.setReadOnly(True)
-        self.text.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
+        # 属性文本需要自动换行：长路径、Encoding settings 等不应产生横向滚动条。
+        self.text.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
+        self.text.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.text.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.text.setPlainText("")
         font = self.text.font()
         font.setFamily("Consolas")
@@ -49,7 +53,9 @@ class PropertiesDialog(QDialog):
         if info is None:
             return
         self._last_info = info
-        self.text.setPlainText(format_media_info(info))
+        # 优先展示去重后的 MediaInfo 报告；直播等未走 MediaInfo 的路径回退旧格式。
+        report = clean_mediainfo_report(getattr(info, "text_report", "") or "")
+        self.text.setPlainText(report if report else format_media_info(info))
 
     def copy_all(self) -> None:
         from PySide6.QtWidgets import QApplication, QMessageBox

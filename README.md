@@ -1,4 +1,4 @@
-# CXPurePlayer v1.0.5
+# CXPurePlayer v1.0.6
 
 English · [简体中文](README.zh-CN.md)
 
@@ -8,13 +8,13 @@ A local video player and IPTV player built on PySide6 and libmpv, with a modern,
 
 ## Features
 
-### Implemented (v1.0.0 baseline + v1.0.1 / v1.0.2 / v1.0.3 / v1.0.4 / v1.0.5)
+### Implemented (v1.0.0 baseline + v1.0.1 / v1.0.2 / v1.0.3 / v1.0.4 / v1.0.5 / v1.0.6)
 
 - Local playback: play / pause / stop / seeking / fullscreen / mute and volume, with 8 speed steps. The current speed is shown as a badge in the top-right of the title bar (for example `0.75x`, `1.0x`, `1.25x`); click it to switch instantly.
 - Open files: `Ctrl+O`, drag and drop onto the video area, command-line arguments, and Windows file association (right-click Open With or double-click an associated file).
 - Resume position: optionally saves progress per file in `settings.ini`, resumes automatically, clears on completion, and discards records older than 30 days.
 - Tracks and subtitles: built-in audio / subtitle switching with selection markers, plus external audio tracks and subtitle files (with encoding selection).
-- Properties: sectioned text (General / Video / Audio / Subtitles / Chapters) read directly from libmpv, copyable with one click. `Tab` opens a combined playback / video / audio info OSD that can be scrolled.
+- Properties: sectioned MediaInfo report (General / Video / Audio / Subtitles / Menu) with duplicate fields collapsed, long values wrapped, and one-click copy. `Tab` opens a combined playback / video / audio info OSD that can be scrolled.
 - Screenshots: single frame, source-resolution N×M thumbnail grid, and continuous capture (default 60-second interval, 5 frames). All output PNG at source resolution, with the video name prefix and a timestamp.
 - IPTV: local m3u / m3u8 import and export, channel add / edit / remove, channel tree management, and temporary playback of a channel URL. The IPTV page keeps only channel management; import and export are icon buttons with tooltips.
 - Recording: `IPTV → New Recording Task` / `IPTV → Show Recording Tasks` creates and lists tasks in a separate window. Channels are chosen from imported channels. Supports concurrent timed recording of multiple channels, source / TS / MP4 / MKV container selection (remux only, no re-encode), stop / cancel, stream retry, and task recovery after restart.
@@ -60,11 +60,11 @@ A local video player and IPTV player built on PySide6 and libmpv, with a modern,
 
 ## Download and install
 
-Current version: **v1.0.5**. A Windows x64 single-file EXE is provided. The v1.0.3 macOS DMGs remain published but are no longer maintained.
+Current version: **v1.0.6**. A Windows x64 single-file EXE is provided. The v1.0.3 macOS DMGs remain published but are no longer maintained.
 
 | Platform                | File                                   | Notes                                                                  |
 | ----------------------- | -------------------------------------- | ---------------------------------------------------------------------- |
-| Windows 10 / 11 x64     | `CXPurePlayer-v1.0.5-win-x64.exe`      | Single-file EXE, no install needed, bundles LGPL libmpv and Qt runtime |
+| Windows 10 / 11 x64     | `CXPurePlayer-v1.0.6-win-x64.exe`      | Single-file EXE, no install needed, bundles LGPL libmpv and Qt runtime |
 | macOS 11+ Apple Silicon | `CXPurePlayer-v1.0.3-macos-arm64.dmg`  | v1.0.3 only, no further maintenance                                    |
 | macOS 11+ Intel         | `CXPurePlayer-v1.0.3-macos-x86_64.dmg` | v1.0.3 only, no further maintenance                                    |
 
@@ -96,7 +96,7 @@ Current version: **v1.0.5**. A Windows x64 single-file EXE is provided. The v1.0
 
 ### Properties and Tab OSD
 
-- Properties is a single read-only page covering container, video stream, audio streams, subtitle tracks, and chapters. Scan type (progressive / interlaced top or bottom field first) is shown for both local files and live IPTV. Cover art is shown as an attachment, not mistaken for a video stream.
+- Properties is a single read-only, word-wrapped MediaInfo-style report covering container, video streams, audio streams, subtitle tracks, and chapters. Scan type (progressive / interlaced top or bottom field first) is shown for both local files and live IPTV. Cover art is shown as an attachment, not mistaken for a video stream.
 - The Tab OSD is an opaque rounded overlay in the top-left of the video area with no border. It uses a 16-row layout at 20-row height and scrolls when the available height is exceeded.
 
 ### Three screenshot modes
@@ -157,6 +157,8 @@ v1.0.4 added: video-area double-click toggles play / pause (fullscreen via F11 a
 
 v1.0.5 added: clicking the progress bar with no media open is ignored; the taskbar icon minimizes the frameless window; the Recording Frequency column is 10 px wider and the Output File column correspondingly narrower; `Tracks → Subtitles → Secondary Subtitles` selects an embedded or external secondary subtitle rendered above the video; new files default to the first subtitle track with secondary subtitles off; dropping a subtitle onto the video area only adds it when a video is already open, otherwise the drop is ignored.
 
+v1.0.6 added: media properties and the Tab info overlay now use MediaInfo; the properties report is de-duplicated into a MediaInfo-style sectioned layout with automatic wrapping and no horizontal scrollbar; right-clicking the video area opens a context menu with a Tracks submenu; in a normal window the playlist opens in a separate frameless panel to the right of the app instead of squeezing the video (maximized / fullscreen still use the docked panel); all filesystem paths are normalized to one separator style; log retention (1–365 days, default 30) is configurable in Settings and cleaned on startup and after saving; continuous screenshots follow the exact interval and skip duplicate frames.
+
 Out of scope for the current version:
 
 - P1: A/V sync, subtitle styling, recent files and playlist persistence, always-on-top, custom aspect ratio, instant recording, recording confirmation, channel sorting and toggle, external track removal / subtitle encoding UI, screenshot format output and JPG quality, OSD auto-hide, mixed-DPI multi-monitor follow, About dialog version details.
@@ -187,7 +189,7 @@ Windows x64 single-file EXE with PyInstaller:
 python -m PyInstaller --clean --noconfirm --distpath dist --workpath build build_tools/windows/build_x64.spec
 ```
 
-The output is `dist/CXPurePlayer-v1.0.5-win-x64.exe`. The build script trims unused Qt binaries after `Analysis()`, keeping only QtCore / QtGui / QtWidgets and the qwindows, qico, qjpeg, and style plugins. To keep the full Qt collection for troubleshooting, set `CXPUREPLAYER_KEEP_QT_ALL=1` before building.
+The output is `dist/CXPurePlayer-v1.0.6-win-x64.exe`. The build script trims unused Qt binaries after `Analysis()`, keeping only QtCore / QtGui / QtWidgets and the qwindows, qico, qjpeg, and style plugins. To keep the full Qt collection for troubleshooting, set `CXPUREPLAYER_KEEP_QT_ALL=1` before building.
 
 The macOS app bundle must be built on macOS. No macOS builds are maintained from v1.0.4 on; the v1.0.3 spec and workflow steps remain in the repository for reference only.
 

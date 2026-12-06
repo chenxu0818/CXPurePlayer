@@ -10,6 +10,7 @@ from typing import List, Optional
 from PySide6.QtCore import QObject, QThread, Signal
 
 from .logger import log_error, log_info
+from .mediainfo_probe import MEDIAINFO_AVAILABLE, MediaInfoBridge
 from .models import MediaInfo, StreamInfo
 from .settings import resource_root, subprocess_env
 
@@ -306,9 +307,14 @@ class MediaInfoCache(QObject):
         super().__init__(parent)
         self._cache: dict[str, MediaInfo] = {}
         self._worker: Optional[ProbeWorker] = None
+        self._mediainfo = MediaInfoBridge(self)
+        self._mediainfo.infoReady.connect(self._on_finished)
+        self._mediainfo.failed.connect(
+            lambda msg: log_error(f"MediaInfo: {msg}")
+        )
 
     def probe_with_player(self, path: str, player, live: bool = False) -> None:
-        """优先用 libmpv 属性，避免依赖任何 GPL 工具。"""
+        """本地文件用 MediaInfo 获取完整信息；直播流仍用 libmpv / ffprobe。"""
         if not path:
             return
         # 直播流首帧前轨道为空会先启动一次 ffprobe；随后 mpv 轨道就绪再次探测时，
@@ -321,15 +327,20 @@ class MediaInfoCache(QObject):
         if cached is not None:
             self.infoReady.emit(cached)
             return
-        info = build_info_from_mpv(player, path, live)
-        if not info.streams and not info.duration:
+        base = build_info_from_mpv(player, path, live)
+        if not live and MEDIAINFO_AVAILABLE and os.path.isfile(path):
+            self._worker = None
+            self._mediainfo.start(path, base)
+            return
+        if not base.streams and not base.duration:
             self.probe(path, live)
             return
-        self._on_finished(info)
+        self._on_finished(base)
 
     def probe(self, path: str, live: bool = False) -> None:
         if not path:
             return
+        self._mediainfo.stop()
         cached = self._cache.get(path)
         if cached is not None:
             self.infoReady.emit(cached)
@@ -352,9 +363,11 @@ class MediaInfoCache(QObject):
 
     def invalidate(self, path: str) -> None:
         """轨道/字幕后加载或变更时丢弃旧快照，下次重新读取完整信息。"""
+        self._mediainfo.stop()
         self._cache.pop(path, None)
 
     def clear(self) -> None:
+        self._mediainfo.stop()
         self._cache.clear()
 
 

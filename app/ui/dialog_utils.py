@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.i18n import TRANSLATIONS, tr
+from ..core.settings import normalise_path
 from .widget_utils import set_window_icon, translate_standard_buttons
 
 DIALOG_BUTTON_WIDTH = 64
@@ -114,7 +115,7 @@ def get_open_files(
     if directory:
         dialog.setDirectory(directory)
     if dialog.exec() == QDialog.DialogCode.Accepted:
-        return dialog.selectedFiles(), dialog.selectedNameFilter()
+        return [normalise_path(p) for p in dialog.selectedFiles()], dialog.selectedNameFilter()
     return [], ""
 
 
@@ -147,7 +148,7 @@ def get_save_file(
                 dialog.selectFile(name)
     if dialog.exec() == QDialog.DialogCode.Accepted:
         files = dialog.selectedFiles()
-        return (files[0] if files else ""), dialog.selectedNameFilter()
+        return (normalise_path(files[0]) if files else ""), dialog.selectedNameFilter()
     return "", ""
 
 
@@ -166,7 +167,7 @@ def get_existing_directory(
         dialog.setDirectory(directory)
     if dialog.exec() == QDialog.DialogCode.Accepted:
         files = dialog.selectedFiles()
-        return files[0] if files else ""
+        return normalise_path(files[0]) if files else ""
     return ""
 
 

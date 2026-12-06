@@ -2,6 +2,7 @@
 import os
 
 import PySide6
+import pymediainfo
 
 # SPECPATH 由 PyInstaller 提供，指向本 spec 所在目录，避免依赖构建时的工作目录。
 _SPEC_DIR = os.path.abspath(SPECPATH)
@@ -21,6 +22,13 @@ for relative, target in [
     source = os.path.join(_ROOT, relative.replace("/", os.sep))
     if os.path.exists(source):
         datas.append((source, target))
+
+# MediaInfo 库：pymediainfo 从自身包目录加载 MediaInfo.dll
+_pmi_dir = os.path.dirname(pymediainfo.__file__)
+for _pmi_file in ("MediaInfo.dll", "License.html"):
+    _path = os.path.join(_pmi_dir, _pmi_file)
+    if os.path.exists(_path):
+        datas.append((_path, "pymediainfo"))
 
 # Qt 标准对话框（打开/保存/消息框）按钮的中文/英文翻译
 _qt_translations = os.path.join(os.path.dirname(PySide6.__file__), "translations")
@@ -46,7 +54,7 @@ a = Analysis(
     pathex=[_ROOT],
     binaries=[],
     datas=datas,
-    hiddenimports=['mpv'],
+    hiddenimports=['mpv', 'pymediainfo'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -94,7 +102,7 @@ pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(
     pyz, a.scripts, a.binaries, a.zipfiles, a.datas, [],
-    name='CXPurePlayer-v1.0.5-win-x64',
+    name='CXPurePlayer-v1.0.6-win-x64',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

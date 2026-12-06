@@ -24,6 +24,7 @@ class MpvRenderWidget(QOpenGLWidget):
     filesDropped = Signal(list)
     doubleClicked = Signal()
     wheelVolume = Signal(int)
+    contextMenuRequested = Signal(object)
     renderReady = Signal()
 
     VIDEO_EXTS = {
@@ -123,6 +124,13 @@ class MpvRenderWidget(QOpenGLWidget):
         if paths:
             self.filesDropped.emit(paths)
             event.acceptProposedAction()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.RightButton:
+            self.contextMenuRequested.emit(event.globalPosition().toPoint())
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:

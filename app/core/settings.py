@@ -101,6 +101,28 @@ def ensure_bin_path() -> str:
     return primary
 
 
+def normalise_path(path: str) -> str:
+    """统一路径分隔符：Windows 用反斜杠，POSIX 用正斜杠。
+
+    Qt 文件对话框在 Windows 上返回正斜杠，而 ini 里历史保存的是反斜杠，
+    两者拼接会出现 ``D:/dvb\\file.ts`` 这类混合路径。所有进入软件的
+    文件系统路径都先经过这里，内部一律使用系统原生格式。
+    """
+    if not path:
+        return ""
+    text = str(path).strip()
+    if not text:
+        return ""
+    if os.name == "nt":
+        text = text.replace("/", "\\")
+    else:
+        text = text.replace("\\", "/")
+    try:
+        return os.path.normpath(text)
+    except (TypeError, ValueError, OSError):
+        return text
+
+
 def _writable(path: str) -> bool:
     try:
         os.makedirs(path, exist_ok=True)
@@ -117,12 +139,12 @@ def default_record_dir() -> str:
     """录制默认目录：<APP_ROOT>/record；不可写时回退 LOCALAPPDATA。"""
     primary = os.path.join(user_data_root(), "record")
     if _writable(primary):
-        return primary
+        return normalise_path(primary)
     fallback = os.path.join(
         os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), APP_NAME, "record"
     )
     _writable(fallback)
-    return fallback
+    return normalise_path(fallback)
 
 
 class AppSettings:
@@ -143,6 +165,7 @@ class AppSettings:
         "record_format": "source",
         "record_retry_interval": 30,
         "osd_auto_hide": False,
+        "log_retention_days": 30,
     }
 
     def __init__(self) -> None:
@@ -336,14 +359,31 @@ class AppSettings:
 
     @property
     def record_dir(self) -> str:
-        custom = str(self.get("record_dir", "") or "")
+        custom = normalise_path(str(self.get("record_dir", "") or ""))
         if custom and _writable(custom):
             return custom
         return default_record_dir()
 
     @record_dir.setter
     def record_dir(self, value: str) -> None:
-        self.set("record_dir", value)
+        self.set("record_dir", normalise_path(value))
+
+    @property
+    def log_retention_days(self) -> int:
+        """日志保留天数：1–365，非法值归 1，默认 30。"""
+        try:
+            value = int(self.get("log_retention_days", 30))
+        except (TypeError, ValueError):
+            return 30
+        return min(365, max(1, value))
+
+    @log_retention_days.setter
+    def log_retention_days(self, value: int) -> None:
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            number = 30
+        self.set("log_retention_days", min(365, max(1, number)))
 
     @property
     def record_retry_interval(self) -> int:

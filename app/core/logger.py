@@ -1,4 +1,4 @@
-"""双日志：常规日志与录制日志按天分片，各自清理 30 天前文件。
+"""双日志：常规日志与录制日志按天分片，按设置的有效期清理旧文件。
 
 常规日志：log/yyyy-MM-dd.log
 录制日志：log/yyyy-MM-dd-record.log
@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from .settings import user_data_root
 
 _LOG_DIR = os.path.join(user_data_root(), "log")
-_RETENTION_DAYS = 30
+DEFAULT_RETENTION_DAYS = 30
 
 
 class _DailyFileHandler(logging.FileHandler):
@@ -52,8 +52,14 @@ def _make_logger(name: str, suffix: str) -> logging.Logger:
     return logger
 
 
-def _cleanup() -> None:
-    cutoff = datetime.now() - timedelta(days=_RETENTION_DAYS)
+def cleanup_old_logs(days: int = DEFAULT_RETENTION_DAYS) -> int:
+    """删除超过有效期的日志文件，返回删除数量。"""
+    try:
+        retention = min(365, max(1, int(days)))
+    except (TypeError, ValueError):
+        retention = DEFAULT_RETENTION_DAYS
+    cutoff = datetime.now() - timedelta(days=retention)
+    removed = 0
     try:
         for name in os.listdir(_LOG_DIR):
             if not name.endswith(".log"):
@@ -62,19 +68,21 @@ def _cleanup() -> None:
             try:
                 if os.path.getmtime(path) < cutoff.timestamp():
                     os.remove(path)
+                    removed += 1
             except OSError:
                 pass
     except OSError:
         pass
+    return removed
 
 
 app_logger = _make_logger("cxpureplayer.app", "")
 record_logger = _make_logger("cxpureplayer.record", "-record")
 
 
-def init_loggers() -> None:
-    """启动时调用一次，清理过期日志。"""
-    _cleanup()
+def init_loggers(days: int = DEFAULT_RETENTION_DAYS) -> int:
+    """启动时调用一次，按设置的有效期清理过期日志。"""
+    return cleanup_old_logs(days)
 
 
 def log_info(message: str, *, record: bool = False) -> None:

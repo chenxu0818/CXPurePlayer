@@ -42,6 +42,8 @@ TRANSLATIONS = {
         "已选日期": "已选日期",
         "请至少选择一个星期几": "请至少选择一个星期几",
         "请至少选择一个日期": "请至少选择一个日期",
+        "日志有效期": "日志有效期",
+        "天": "天",
         "关于文本": (
             "CXPurePlayer\n\n轻量级视频播放器 + IPTV 播放器\n\n"
             "播放、倍速、音轨 / 字幕、属性信息、截图、\n"
@@ -66,6 +68,7 @@ TRANSLATIONS = {
         "点击切换播放速度": "點擊切換播放速度",
         "全屏": "全螢幕",
         "退出全屏": "結束全螢幕",
+        "轨道": "軌道",
         "轨道(&T)": "軌道(&T)",
         "音轨": "音訊軌",
         "添加外部音轨": "新增外部音訊軌",
@@ -220,6 +223,8 @@ TRANSLATIONS = {
         "截图格式": "截圖格式",
         "录制目录": "錄製目錄",
         "重试间隔": "重試間隔",
+        "日志有效期": "日誌有效期",
+        "天": "天",
         "记住播放位置": "記住播放位置",
         "开机自启动": "開機自啟動",
         "设置开机自启动失败": "設定開機自啟動失敗",
@@ -340,6 +345,7 @@ TRANSLATIONS = {
         "点击切换播放速度": "Click to change playback speed",
         "全屏": "Fullscreen",
         "退出全屏": "Exit Fullscreen",
+        "轨道": "Tracks",
         "轨道(&T)": "&Tracks",
         "音轨": "Audio Track",
         "添加外部音轨": "Add External Audio",
@@ -494,6 +500,8 @@ TRANSLATIONS = {
         "截图格式": "Snapshot Format",
         "录制目录": "Recording Directory",
         "重试间隔": "Retry Interval",
+        "日志有效期": "Keep logs for",
+        "天": "days",
         "记住播放位置": "Remember position",
         "开机自启动": "Start at boot",
         "设置开机自启动失败": "Failed to set start at boot",

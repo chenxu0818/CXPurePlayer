@@ -298,8 +298,8 @@ class PlaylistDock(QDockWidget):
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        init_loggers()
         self.settings = AppSettings()
+        init_loggers(self.settings.log_retention_days)
         expired = self.settings.purge_expired_positions()
         if expired:
             log_info(f"[记忆位置] 清理 {expired} 条超过 "
@@ -310,6 +310,7 @@ class MainWindow(QMainWindow):
         self.info_cache = MediaInfoCache(self)
         self.recorder = Recorder(self.settings, self)
         self.playlist: list[str] = []
+        self._current_tracks: dict[str, list] = {"audio": [], "sub": [], "video": []}
         self._current_path = ""
         self._live = False
         self._stopped = False  # 已按停止后不再视为“已打开视频”（拖入字幕据此忽略）
@@ -430,10 +431,16 @@ class MainWindow(QMainWindow):
         self.dock_contents.addTab(self.iptv_panel, "IPTV")
         self.dock.setWidget(self.dock_contents)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.dock)
+        # 记录停靠态窗口标志：浮动时会临时换成无系统标题栏的 Tool 窗口，
+        # 收回停靠后必须原样还原，否则 QMainWindow 布局会异常。
+        self._dock_window_flags = self.dock.windowFlags()
         # 固定初始宽度；尺寸提示由 PlaylistDock 给出，用户仍可在停靠后拖宽。
         self.dock.resize(self.metrics.s(380), self.dock.height())
         self.dock.hide()
         self.control.list_btn.setChecked(False)
+
+        # 普通窗口下播放列表在主窗口右侧独立显示；最大化 / 全屏时回退为抽屉。
+        self._playlist_visible = False
 
         # 录制任务列表独立窗口（从 IPTV 抽屉页移出，菜单 IPTV → 显示录制任务 打开）
         self.tasks_dialog = RecordTasksDialog(self.metrics, self)
@@ -585,6 +592,7 @@ class MainWindow(QMainWindow):
 
         self.player_widget.filesDropped.connect(self._on_files_dropped)
         self.player_widget.doubleClicked.connect(self._toggle_play)
+        self.player_widget.contextMenuRequested.connect(self._show_context_menu)
         self.player_widget.wheelVolume.connect(
             lambda delta: self.player.set_volume(self.player.state.volume + delta)
         )
@@ -656,6 +664,7 @@ class MainWindow(QMainWindow):
         apply_theme(app, self.settings.theme, self.metrics)
         self.metrics.apply_font(app)
         self.dock.set_stable_width(self.metrics.s(380))
+        self.dock.setWindowTitle(tr("播放列表"))
         install_qt_translator(app, self.settings.language)
         self.setWindowTitle(tr("应用名称"))
         self.title_bar.apply_scale()
@@ -1154,6 +1163,14 @@ class MainWindow(QMainWindow):
             except (TypeError, ValueError):
                 return "--"
 
+        def _aspect(stream) -> str:
+            from math import gcd
+
+            if not stream or not stream.width or not stream.height:
+                return ""
+            divisor = gcd(stream.width, stream.height)
+            return f"{stream.width // divisor}:{stream.height // divisor}"
+
         details = {
             "video_codec": vcodec,
             "audio_codec": acodec,
@@ -1169,7 +1186,7 @@ class MainWindow(QMainWindow):
             "video_bitrate": _kbps(vbitrate),
             "audio_bitrate": _kbps(abitrate),
             "scan": getattr(info, "scan_type", "") or "--",
-            "aspect": vp.get("aspect-name", "") or "--",
+            "aspect": vp.get("aspect-name", "") or _aspect(video) or "--",
             "colormatrix": str(vp.get("colormatrix", "") or "").upper() or "--",
             "sub_count": str(len([s for s in info.streams if s.codec_type == "sub"])),
             "chapter_count": str(len(info.chapters)),
@@ -1181,6 +1198,7 @@ class MainWindow(QMainWindow):
             properties.set_info(info)
 
     def _update_track_menus(self, tracks: dict) -> None:
+        self._current_tracks = tracks
         # QAction.triggered 会透传一个 checked 布尔参数，所有回调都保留该形参，
         # 否则 PySide 因签名不匹配而不调用（曾导致音轨/字幕选择点击无反应）。
         self.audio_menu.clear()
@@ -1570,6 +1588,92 @@ class MainWindow(QMainWindow):
     def _on_task_changed(self, task_id: str) -> None:
         self._refresh_tasks()
 
+    # ---------- 右键菜单 ----------
+    def _fill_context_track_menu(self, menu: QMenu, kind: str, current_id: int,
+                                 setter, disable_text: str) -> None:
+        """给右键菜单的轨道子菜单填入互斥选项，勾选态取自 libmpv 当前值。"""
+        group = QActionGroup(menu)
+        group.setExclusive(True)
+        disable = self._action(
+            disable_text, lambda checked=False, s=setter: s(0), checkable=True
+        )
+        group.addAction(disable)
+        menu.addAction(disable)
+        for track in self._current_tracks.get(kind, []):
+            action = self._action(
+                track.label(),
+                lambda checked=False, index=track.index, s=setter: s(index),
+                checkable=True,
+            )
+            group.addAction(action)
+            menu.addAction(action)
+            action.setChecked(track.index == current_id)
+        disable.setChecked(current_id == 0)
+
+    def _build_context_menu(self) -> QMenu:
+        """构造视频区域右键菜单：常用播放、轨道、视图、截图入口。"""
+        menu = QMenu(self)
+        menu.setObjectName("videoContextMenu")
+
+        def add(text: str, slot, shortcut: str = "") -> QAction:
+            action = menu.addAction(tr(text))
+            if shortcut:
+                action.setShortcut(QKeySequence(shortcut))
+            action.triggered.connect(lambda _checked=False, s=slot: s())
+            return action
+
+        add("播放 / 暂停", self._toggle_play)
+        add("停止", self._stop)
+        menu.addSeparator()
+        add("快退", self._rewind)
+        add("快进", self._forward)
+        menu.addSeparator()
+        # 轨道：与菜单栏「轨道」同源，直接复用 libmpv 的 track-list 与当前 aid/sid。
+        track_menu = menu.addMenu(tr("轨道"))
+        audio_menu = track_menu.addMenu(tr("音轨"))
+        self._fill_context_track_menu(
+            audio_menu, "audio", self.player.current_audio_track(),
+            self.player.set_audio_track, "禁用音频"
+        )
+        audio_menu.addSeparator()
+        audio_menu.addAction(self._action("添加外部音轨", self._add_audio))
+
+        sub_menu = track_menu.addMenu(tr("字幕"))
+        self._fill_context_track_menu(
+            sub_menu, "sub", self.player.current_subtitle_track(),
+            self.player.set_subtitle_track, "关闭字幕"
+        )
+        secondary_menu = sub_menu.addMenu(tr("次级字幕"))
+        self._fill_context_track_menu(
+            secondary_menu, "sub", self.player.current_secondary_subtitle_track(),
+            self.player.set_secondary_subtitle_track, "关闭次级字幕"
+        )
+        secondary_menu.addSeparator()
+        secondary_menu.addAction(self._action(
+            "添加外部次级字幕", lambda checked=False: self._add_subtitle(secondary=True)
+        ))
+        sub_menu.addSeparator()
+        sub_menu.addAction(self._action("添加外部字幕", self._add_subtitle))
+        menu.addSeparator()
+        add("全屏", self._toggle_fullscreen)
+        add("播放列表", self._toggle_playlist_dock)
+        add("属性信息", self._show_properties)
+        menu.addSeparator()
+        shots = menu.addMenu(tr("截图"))
+        for label, slot in (
+            ("单张截图", self._single_snapshot),
+            ("缩略图", self._thumbnail),
+            ("连续截图", self._continuous),
+        ):
+            action = shots.addAction(tr(label))
+            action.triggered.connect(lambda _checked=False, s=slot: s())
+        return menu
+
+    def _show_context_menu(self, global_pos) -> None:
+        menu = self._build_context_menu()
+        menu.exec(global_pos)
+        menu.deleteLater()
+
     # ---------- 对话框 ----------
     def _show_properties(self) -> None:
         self._show_properties_for(self._current_path)
@@ -1597,6 +1701,9 @@ class MainWindow(QMainWindow):
 
     def _on_settings_applied(self) -> None:
         """设置确认后：切换全局语言并重算缩放，同步主题、图标等全部界面。"""
+        removed = init_loggers(self.settings.log_retention_days)
+        if removed:
+            log_info(f"[日志] 清理 {removed} 个超过 {self.settings.log_retention_days} 天的日志文件")
         init_i18n(self.settings.language)
         self.i18n = i18n()
         old_scale = self.metrics.scale
@@ -1909,6 +2016,8 @@ class MainWindow(QMainWindow):
         self._was_maximized_before_fullscreen = self.isMaximized()
         self._dock_visible_before_fullscreen = self.dock.isVisible()
         self._normal_geometry = self.saveGeometry()
+        # 右侧独立窗口在全屏下无处安放，先收回到抽屉再按浮层处理。
+        self._place_playlist(False)
         # 全屏时把播放列表从 QMainWindow 停靠布局移出，作为 central 的浮层子控件：
         # 停靠部件会覆盖视频区右侧整列并压住底部控制栏的列表按钮，导致无法再次收缩。
         self.removeDockWidget(self.dock)
@@ -2068,8 +2177,7 @@ class MainWindow(QMainWindow):
         # 退出全屏：把浮层形态的播放列表重新停靠回右侧，并恢复进入前的可见性
         self.dock.setParent(self)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.dock)
-        if self._dock_visible_before_fullscreen:
-            self.dock.show()
+        self._sync_playlist_placement()
         self._position_status_toast()
         if self.osd.isVisible():
             self.osd.refresh_geometry()
@@ -2083,23 +2191,71 @@ class MainWindow(QMainWindow):
             self.control.effects_btn.setChecked(False)
 
     def _toggle_playlist_dock(self) -> None:
-        self._set_playlist_visible(not self.dock.isVisible())
+        self._set_playlist_visible(not getattr(self, "_playlist_visible", False))
+
+    def _playlist_should_float(self) -> bool:
+        return bool(getattr(self, "_playlist_visible", False)
+                    and not self._fullscreen and not self.isMaximized())
 
     def _set_playlist_visible(self, visible: bool) -> None:
-        if visible:
-            self.dock.show()
-            self.dock.raise_()
-            if self._fullscreen:
-                # 重新定位浮层并让底部控制栏保持在最上层，列表按钮不被遮挡
-                self._layout_fullscreen_overlays()
-                self.progress.raise_()
-                self.control.raise_()
-        else:
-            self.dock.hide()
+        self._playlist_visible = bool(visible)
+        self._place_playlist(self._playlist_should_float())
         self.control.list_btn.setChecked(visible)
 
+    def _place_playlist(self, floating: bool) -> None:
+        """普通窗口下让抽屉浮起并放到右侧，最大化/全屏时收回停靠。"""
+        if floating:
+            if not self.dock.isFloating():
+                self.dock.setFloating(True)
+                # QDockWidget 浮动时系统会再加一层原生标题栏，导致窗口比主程序
+                # 高出一截。换成无边框 Tool 窗口后，只保留抽屉自带的标题栏，
+                # 顶边与主窗口严格对齐。必须整体替换标志（不能只按位或），
+                # 因为 QDockWidget 浮动态自带 CustomizeWindowHint 会屏蔽 Frameless。
+                self.dock.setWindowFlags(
+                    Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                )
+                self.dock.show()
+            self.dock.show()
+            self.dock.raise_()
+            self._position_playlist_float()
+        else:
+            if self.dock.isFloating():
+                self.dock.setFloating(False)
+                # 还原顺序不能颠倒：先回到停靠态，再恢复标志。
+                self.dock.setWindowFlags(self._dock_window_flags)
+            if self._playlist_visible:
+                self.dock.show()
+                self.dock.raise_()
+                if self._fullscreen:
+                    self._layout_fullscreen_overlays()
+                    self.progress.raise_()
+                    self.control.raise_()
+            else:
+                self.dock.hide()
+
+    def _position_playlist_float(self) -> None:
+        if not self.dock.isFloating() or not self.dock.isVisible():
+            return
+        screen = self.screen()
+        area = screen.availableGeometry() if screen else QRect(self.x(), self.y(), 1920, 1080)
+        width = self.dock.width()
+        height = self.height()
+        gap = self.metrics.s(4)
+        x = self.x() + self.width() + gap
+        if x + width > area.right():
+            x = max(area.left(), area.right() - width)
+        y = min(max(area.top(), self.y()), max(area.top(), area.bottom() - height))
+        self.dock.setGeometry(x, y, width, height)
+
+    def _sync_playlist_placement(self) -> None:
+        self._place_playlist(self._playlist_should_float())
+
+    def moveEvent(self, event) -> None:  # noqa: N802
+        super().moveEvent(event)
+        self._position_playlist_float()
+
     def _show_iptv_panel(self) -> None:
-        self.dock.show()
+        self._set_playlist_visible(True)
         self.dock_contents.setCurrentIndex(1)
 
     def _update_status(self, message: str) -> None:
@@ -2114,6 +2270,7 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
+        self._sync_playlist_placement()
         self._position_status_toast()
         if self._fullscreen:
             self._layout_fullscreen_overlays()

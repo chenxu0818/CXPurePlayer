@@ -16,7 +16,7 @@ from . import ffmpeg_recorder
 from .iptv_store import RecordStore, new_task_id
 from .logger import log_error, log_info, record_logger
 from .models import Channel, RecordTask, TaskStatus
-from .settings import AppSettings, ensure_bin_path
+from .settings import AppSettings, ensure_bin_path, normalise_path
 
 _ILLEGAL = re.compile(r'[\\/:*?"<>|]')
 _MIN_FREE_BYTES = 200 * 1024 * 1024
@@ -475,7 +475,7 @@ class Recorder(QObject):
         if retry:
             base, dot, extension = name.rpartition(".")
             name = f"{base}_retry.{extension}"
-        path = os.path.join(task.record_dir, name)
+        path = os.path.join(normalise_path(task.record_dir), name)
 
         # 首选 ffmpeg 整流复制：-map 0 保留全部音轨（解决双音轨只录一个的问题）。
         # 仅当系统没有 ffmpeg 时才回退到 libmpv stream-record（只录选中音轨）。

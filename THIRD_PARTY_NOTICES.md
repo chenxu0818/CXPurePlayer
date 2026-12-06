@@ -10,6 +10,7 @@
 | FFmpeg（内置于 libmpv） | LGPL-3.0-or-later | 随 LGPL libmpv 静态链接；本应用不单独分发 ffmpeg.exe / ffprobe.exe |
 | python-mpv | 继承 libmpv 许可 | 绑定代码来自 `mpv-player/python-mpv` |
 | PyInstaller | GPLv2 + 打包例外 | 允许打包专有应用；仅修改 PyInstaller 源码时才需公开修改 |
+| pymediainfo / MediaInfo.dll | BSD-2-Clause | PyPI `pymediainfo` wheel 自带 `MediaInfo.dll`；用于属性信息与 Tab 播放信息，随包提供 `License.html` |
 
 ## 合规要求
 

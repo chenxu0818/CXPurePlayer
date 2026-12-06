@@ -120,6 +120,13 @@ class SettingsDialog(QDialog):
         self.retry.setValue(self.settings.record_retry_interval)
         form.addRow(tr("重试间隔"), self.retry)
 
+        self.log_retention = QSpinBox()
+        self.log_retention.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.log_retention.setRange(1, 365)
+        self.log_retention.setSuffix(f" {tr('天')}")
+        self.log_retention.setValue(self.settings.log_retention_days)
+        form.addRow(tr("日志有效期"), self.log_retention)
+
         self.remember = QCheckBox(tr("记住播放位置"))
         self.remember.setChecked(bool(self.settings.get("remember_position", False)))
         form.addRow("", self.remember)
@@ -169,6 +176,7 @@ class SettingsDialog(QDialog):
                 self.record_format.setCurrentIndex(i)
                 break
         self.retry.setValue(int(defaults["record_retry_interval"]))
+        self.log_retention.setValue(int(defaults["log_retention_days"]))
         self.remember.setChecked(bool(defaults["remember_position"]))
         self.autostart.setChecked(False)
         self.autostart.setVisible(autostart.is_supported())
@@ -183,6 +191,7 @@ class SettingsDialog(QDialog):
         self.settings.record_dir = self.record_dir.text().strip() or self.settings.record_dir
         self.settings.record_format = self.record_format.currentData()
         self.settings.record_retry_interval = self.retry.value()
+        self.settings.log_retention_days = self.log_retention.value()
         self.settings.set("remember_position", self.remember.isChecked())
         error = autostart.set_enabled(self.autostart.isChecked()) if autostart.is_supported() else ""
         if error:
@@ -192,4 +201,5 @@ class SettingsDialog(QDialog):
 
     def retranslate(self) -> None:
         auto_retranslate(self)
+        self.log_retention.setSuffix(f" {tr('天')}")
         translate_standard_buttons(self)

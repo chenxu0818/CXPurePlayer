@@ -22,7 +22,7 @@ from ..core.models import (
     Channel, FREQUENCIES, RecordTask, TaskStatus, frequency_label,
 )
 from ..core.recorder import active_occurrence
-from ..core.settings import AppSettings
+from ..core.settings import AppSettings, normalise_path
 from .dialog_utils import (
     centered_buttons, compact_button, get_existing_directory,
     localized_button_width,
@@ -140,7 +140,7 @@ class RecordDialog(QDialog):
         self.custom_widget.setLayout(custom_box)
         form.addRow(tr("选择日期"), self.custom_widget)
 
-        self.directory = QLineEdit(self.settings.record_dir)
+        self.directory = QLineEdit(normalise_path(self.settings.record_dir))
         browse = compact_button(QPushButton(tr("浏览")), self.metrics)
         browse.clicked.connect(self._pick_dir)
         dir_row = QHBoxLayout()
@@ -292,7 +292,7 @@ class RecordDialog(QDialog):
             self, tr("保存目录"), self.directory.text(), self.metrics
         )
         if path:
-            self.directory.setText(path)
+            self.directory.setText(normalise_path(path))
             self._update_hint()
 
     def _update_hint(self) -> None:
@@ -347,7 +347,7 @@ class RecordDialog(QDialog):
                 self.calendar.setSelectedDate(self._custom_dates[0])
                 self._apply_calendar_selection_style()
                 self._update_date_hint()
-        self.directory.setText(task.record_dir)
+        self.directory.setText(normalise_path(task.record_dir))
         index = next(
             (i for i in range(self.record_format.count())
              if self.record_format.itemData(i) == task.record_format), 0
@@ -429,7 +429,7 @@ class RecordDialog(QDialog):
             start_str = start_dt.strftime("%Y-%m-%d %H:%M")
             end_str = end_dt.strftime("%Y-%m-%d %H:%M")
 
-        directory = self.directory.text().strip()
+        directory = normalise_path(self.directory.text().strip())
         if not directory:
             QMessageBox.warning(self, tr("提示"), tr("录制目录不可写"))
             return

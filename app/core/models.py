@@ -100,6 +100,8 @@ class MediaInfo:
     video_params: Dict[str, Any] = field(default_factory=dict)
     attachments: List[Dict[str, Any]] = field(default_factory=list)
     raw_format: Dict[str, Any] = field(default_factory=dict)
+    # MediaInfo 原生完整文本报告（属性窗口直接展示，避免字段缺漏）
+    text_report: str = ""
 
 
 class TaskStatus(str, Enum):

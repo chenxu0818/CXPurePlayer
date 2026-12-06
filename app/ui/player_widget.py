@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QWheelEvent
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QMouseEvent, QWheelEvent
 from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout
 
 from ..core.i18n import tr
@@ -15,6 +15,7 @@ class PlayerWidget(QFrame):
     filesDropped = Signal(list)
     doubleClicked = Signal()
     wheelVolume = Signal(int)
+    contextMenuRequested = Signal(object)
 
     VIDEO_EXTS = {
         ".mp4", ".mkv", ".mov", ".avi", ".ts", ".flv", ".webm", ".m4v",
@@ -60,6 +61,13 @@ class PlayerWidget(QFrame):
         if paths:
             self.filesDropped.emit(paths)
             event.acceptProposedAction()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.RightButton:
+            self.contextMenuRequested.emit(event.globalPosition().toPoint())
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         # 仅左键双击触发播放/暂停；右键不做任何处理（也不交给父类）。
