@@ -53,18 +53,25 @@ def _int(value, default=0) -> int:
 
 
 def _codec_name(data: dict) -> str:
+    fmt = str(data.get("format") or "").strip().lower()
+    profile = str(data.get("format_profile") or "").lower()
+    # MPEG Audio 必须先看 Layer：codec_id=3 与 format="MPEG Audio" 都涵盖
+    # Layer 1/2/3，直接套 mp3 映射会把 MPEG2(MP2) 音轨显示成 MP3。
+    # 该判断优先于 _CODEC_BY_ID / _CODEC_BY_FORMAT，否则是永不可达的死代码。
+    if "mpeg audio" in fmt:
+        if "layer 2" in profile or "layer ii" in profile:
+            return "mp2"
+        if "layer 1" in profile or "layer i" in profile:
+            return "mp1"
+        return "mp3"
     codec_id = str(data.get("codec_id") or "").strip()
     if codec_id in _CODEC_BY_ID:
         return _CODEC_BY_ID[codec_id]
-    fmt = str(data.get("format") or "").strip().lower()
     if fmt in _CODEC_BY_FORMAT:
         return _CODEC_BY_FORMAT[fmt]
     for key, value in _CODEC_BY_FORMAT.items():
         if key in fmt:
             return value
-    if fmt == "mpeg audio":
-        profile = str(data.get("format_profile") or "").lower()
-        return "mp2" if "layer 2" in profile else "mp3"
     return fmt
 
 

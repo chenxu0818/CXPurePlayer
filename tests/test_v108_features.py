@@ -20,8 +20,9 @@ NEW_I18N_KEYS = [
 
 
 def test_version_is_108():
-    assert APP_VERSION == "v1.0.8"
-    assert APP_VERSION_TAG == "v1.0.8"
+    # v1.0.9 起版本号单调前移；本测试文件保留历史用例名。
+    assert APP_VERSION == "v1.0.9"
+    assert APP_VERSION_TAG == "v1.0.9"
 
 
 def test_new_i18n_keys_complete():

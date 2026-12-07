@@ -1,6 +1,6 @@
-"""单一版本源：产品基线 v1.0.8。"""
+"""单一版本源：产品基线 v1.0.9。"""
 
-APP_VERSION = "v1.0.8"
-APP_VERSION_TAG = "v1.0.8"
+APP_VERSION = "v1.0.9"
+APP_VERSION_TAG = "v1.0.9"
 APP_NAME = "CXPurePlayer"
 APP_DISPLAY = "CXPurePlayer"

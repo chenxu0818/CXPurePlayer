@@ -253,11 +253,21 @@ def build_info_from_mpv(player, path: str, live: bool = False) -> MediaInfo:
             raw["audio-params"] = params
         if kind == "video" and vparams:
             raw["video-params"] = vparams
+        codec = str(track.get("codec", ""))
+        # v1.0.9：libmpv 对 MPEG Audio 的 codec 常报 mp3，但 codec-desc /
+        # demux-format 会带 Layer 2 / MP2。据此纠正，避免直播流把 MP2 显示成 MP3。
+        if kind == "audio" and codec.lower() in ("mp3", "mp2", "mp1"):
+            desc = " ".join(str(track.get(k, "") or "") for k in
+                            ("codec-desc", "demux-format")).lower()
+            if "layer 2" in desc or "layer ii" in desc or "mp2" in desc:
+                codec = "mp2"
+            elif "layer 1" in desc or "layer i" in desc or "mp1" in desc:
+                codec = "mp1"
         info.streams.append(
             StreamInfo(
                 index=int(track.get("id", 0) or 0),
                 codec_type=kind,
-                codec_name=str(track.get("codec", "")),
+                codec_name=codec,
                 codec_long_name=str(track.get("codec-desc", "") or demux),
                 width=width,
                 height=height,
@@ -384,6 +394,8 @@ def codec_label(name: str) -> str:
     mapping = {
         "h264": "H.264", "hevc": "H.265/HEVC", "av1": "AV1", "vp9": "VP9",
         "mpeg4": "MPEG-4", "mpeg2video": "MPEG-2", "aac": "AAC", "mp3": "MP3",
+        # v1.0.9：MPEG Audio Layer 2（用户片源标的 MP2）不能再显示成 MP3。
+        "mp1": "MPEG1 Audio", "mp2": "MPEG2 Audio",
         "flac": "FLAC", "opus": "Opus", "vorbis": "Vorbis", "ac3": "AC3",
         "eac3": "E-AC3", "dts": "DTS", "truehd": "TrueHD",
         "subrip": "SRT", "ass": "ASS", "ssa": "SSA", "webvtt": "WebVTT",

@@ -9,6 +9,7 @@ from typing import List, Optional
 
 from PySide6.QtCore import (
     Qt, QTimer, Signal, QPoint, QEvent, QRect, QSize, QPropertyAnimation, QEasingCurve,
+    QSignalBlocker,
 )
 from PySide6.QtGui import (
     QAction, QActionGroup, QColor, QCursor, QKeySequence, QMouseEvent,
@@ -421,7 +422,7 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.control)
 
         # 右侧抽屉：宽度固定由 UI 缩放决定，切语言不跟随按钮文案伸缩
-        self.dock = PlaylistDock(tr("播放列表"), self.metrics.s(380), self)
+        self.dock = PlaylistDock(tr("播放列表"), self.metrics.s(300), self)
         self.dock.setObjectName("sideDock")
         self.dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable)
         self.dock_contents = QTabWidget()
@@ -435,7 +436,7 @@ class MainWindow(QMainWindow):
         # 收回停靠后必须原样还原，否则 QMainWindow 布局会异常。
         self._dock_window_flags = self.dock.windowFlags()
         # 固定初始宽度；尺寸提示由 PlaylistDock 给出，用户仍可在停靠后拖宽。
-        self.dock.resize(self.metrics.s(380), self.dock.height())
+        self.dock.resize(self.metrics.s(300), self.dock.height())
         self.dock.hide()
         self.control.list_btn.setChecked(False)
 
@@ -627,7 +628,10 @@ class MainWindow(QMainWindow):
         self.recorder.taskChanged.connect(self._on_task_changed)
         self.recorder.tasksChanged.connect(self._refresh_tasks)
         self.recorder.message.connect(lambda text: self._update_status(text))
-        self.dock.visibilityChanged.connect(self.control.list_btn.setChecked)
+        # v1.0.9：浮动抽屉的关闭按钮会触发 visibilityChanged。必须同步内部
+        # _playlist_visible，否则关闭后状态仍是 True，控制栏列表按钮再点一次
+        # 只是把它置 False（看似关不掉），要再点一次才重新显示。
+        self.dock.visibilityChanged.connect(self._on_dock_visibility)
 
         self.i18n.languageChanged.connect(lambda _: self.apply_appearance())
         self.metrics.scaleChanged.connect(lambda _: self.apply_appearance())
@@ -665,7 +669,7 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         apply_theme(app, self.settings.theme, self.metrics)
         self.metrics.apply_font(app)
-        self.dock.set_stable_width(self.metrics.s(380))
+        self.dock.set_stable_width(self.metrics.s(300))
         self.dock.setWindowTitle(tr("播放列表"))
         install_qt_translator(app, self.settings.language)
         self.setWindowTitle(tr("应用名称"))
@@ -1630,6 +1634,11 @@ class MainWindow(QMainWindow):
         add("快退", self._rewind)
         add("快进", self._forward)
         menu.addSeparator()
+        # 播放速度：复用菜单栏与右上角倍速徽标同一组 QAction，勾选态自动同步。
+        speed_menu = menu.addMenu(tr("播放速度"))
+        for action in self.speed_actions.values():
+            speed_menu.addAction(action)
+        menu.addSeparator()
         # 轨道：与菜单栏「轨道」同源，直接复用 libmpv 的 track-list 与当前 aid/sid。
         track_menu = menu.addMenu(tr("轨道"))
         audio_menu = track_menu.addMenu(tr("音轨"))
@@ -1659,6 +1668,7 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         add("全屏", self._toggle_fullscreen)
         add("播放列表", self._toggle_playlist_dock)
+        add("录制任务", self._show_record_tasks)
         add("属性信息", self._show_properties)
         menu.addSeparator()
         shots = menu.addMenu(tr("截图"))
@@ -2076,8 +2086,9 @@ class MainWindow(QMainWindow):
         # 全屏播放列表浮层：停靠右侧，底边止于进度条上方，绝不覆盖底部控制栏，
         # 因此列表按钮始终可见可点，可再次点击收缩。
         if self._fullscreen:
-            dock_w = max(self.dock.minimumSizeHint().width(),
-                         min(self.metrics.s(360), max(self.metrics.s(260), width // 3)))
+            # v1.0.9：与普通窗口浮动抽屉统一宽度（都取 sizeHint=300）。
+            # 仅当窗口本身窄于播放列表时才收窄，不再按 1/3 宽度计算。
+            dock_w = min(self.dock.sizeHint().width(), width)
             dock_h = max(self.metrics.s(160), height - self._fs_bottom_h)
             self.dock.setGeometry(width - dock_w, 0, dock_w, dock_h)
             self.dock.raise_()
@@ -2200,6 +2211,18 @@ class MainWindow(QMainWindow):
             self.osd.hide_osd()
             self.control.effects_btn.setChecked(False)
 
+    def _on_dock_visibility(self, visible: bool) -> None:
+        """抽屉可见性变化（含标题栏关闭按钮）时同步按钮与内部状态。
+
+        用户点浮动抽屉的 X 关闭时 visibilityChanged(False) 会进这里；此时把
+        _playlist_visible 复位，避免控制栏列表按钮需要点两次才重新显示。
+        """
+        if getattr(self, "_dock_visibility_syncing", False):
+            return
+        self.control.list_btn.setChecked(bool(visible))
+        if bool(visible) != getattr(self, "_playlist_visible", False):
+            self._playlist_visible = bool(visible)
+
     def _toggle_playlist_dock(self) -> None:
         self._set_playlist_visible(not getattr(self, "_playlist_visible", False))
 
@@ -2209,7 +2232,11 @@ class MainWindow(QMainWindow):
 
     def _set_playlist_visible(self, visible: bool) -> None:
         self._playlist_visible = bool(visible)
+        # 显隐抽屉会触发 visibilityChanged；用 QSignalBlocker 屏蔽，避免它把
+        # 刚设置好的状态按旧的可见性改回去。
+        blocker = QSignalBlocker(self.dock)
         self._place_playlist(self._playlist_should_float())
+        del blocker
         self.control.list_btn.setChecked(visible)
 
     def _place_playlist(self, floating: bool) -> None:
