@@ -478,9 +478,7 @@ class MainWindow(QMainWindow):
         menu = self._menu(menubar, "文件(&F)")
         menu.addAction(self._action("打开文件", self._open_files, "Ctrl+O"))
         menu.addAction(self._action("打开文件夹", self._open_folder))
-        menu.addSeparator()
-        menu.addAction(self._action("导入频道列表", self._import_channels))
-        menu.addAction(self._action("导出频道列表", self._export_channels))
+        # v1.0.8：导入 / 导出频道列表统一归入 IPTV 菜单，文件菜单只留文件操作与退出。
         menu.addSeparator()
         menu.addAction(self._action("退出", self.close, "Ctrl+Q"))
 
@@ -527,10 +525,12 @@ class MainWindow(QMainWindow):
         menu = menubar.addMenu("IPTV")
         menu.addAction(self._action("打开 IPTV URL", self._open_iptv_url, "Ctrl+U"))
         menu.addAction(self._action("导入频道列表", self._import_channels))
-        # 录制任务两个入口直接挂在 IPTV 下，与「打开 IPTV URL」同为二级菜单项。
-        menu.addAction(self._action("新建录制任务", self._new_task))
-        menu.addAction(self._action("显示录制任务", self._show_record_tasks))
-        menu.addAction(self._action("显示频道面板", self._show_iptv_panel, "F7"))
+        # v1.0.8：导出频道列表从文件菜单迁入，紧贴导入频道列表下方。
+        menu.addAction(self._action("导出频道列表", self._export_channels))
+        # v1.0.8：新建录制任务统一由录制任务窗口内的按钮提供，IPTV 菜单不再重复。
+        menu.addAction(self._action("录制任务", self._show_record_tasks))
+        # v1.0.8：原「显示频道面板」精简为「频道面板」。
+        menu.addAction(self._action("频道面板", self._show_iptv_panel, "F7"))
 
         menu = self._menu(menubar, "视图(&I)")
         menu.addAction(self._action("播放列表", self._toggle_playlist_dock, "Ctrl+L"))
@@ -540,6 +540,8 @@ class MainWindow(QMainWindow):
         menu.addAction(self._action("设置", self._show_settings, "Ctrl+,"))
 
         menu = self._menu(menubar, "帮助(&H)")
+        # v1.0.8：在线更新入口，逻辑参考 RipToolkits 的检查更新。
+        menu.addAction(self._action("更新", self._check_update))
         menu.addAction(self._action("关于", self._about))
 
     def _build_shortcuts(self) -> None:
@@ -1711,6 +1713,14 @@ class MainWindow(QMainWindow):
         self.apply_appearance()
         self._rescale_window(old_scale, self.metrics.scale)
         self._position_status_toast()
+
+    # ---------- 在线更新（v1.0.8） ----------
+    def _check_update(self) -> None:
+        """帮助 → 更新：打开更新弹窗，显示版本 / GitHub 地址 / 检查更新。"""
+        from .update_dialog import UpdateDialog
+
+        dialog = UpdateDialog(self.metrics, self)
+        dialog.exec()
 
     def _about(self) -> None:
         from PySide6.QtWidgets import QDialog

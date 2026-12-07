@@ -1,4 +1,4 @@
-# CXPurePlayer v1.0.7
+# CXPurePlayer v1.0.8
 
 English · [简体中文](README.zh-CN.md)
 
@@ -8,7 +8,7 @@ A local video player and IPTV player built on PySide6 and libmpv, with a modern,
 
 ## Features
 
-### Implemented (v1.0.0 baseline + v1.0.1 / v1.0.2 / v1.0.3 / v1.0.4 / v1.0.5 / v1.0.6 / v1.0.7)
+### Implemented (v1.0.0 baseline + v1.0.1 / v1.0.2 / v1.0.3 / v1.0.4 / v1.0.5 / v1.0.6 / v1.0.7 / v1.0.8)
 
 - Local playback: play / pause / stop / seeking / fullscreen / mute and volume, with 8 speed steps. The current speed is shown as a badge in the top-right of the title bar (for example `0.75x`, `1.0x`, `1.25x`); click it to switch instantly.
 - Open files: `Ctrl+O`, drag and drop onto the video area, command-line arguments, and Windows file association (right-click Open With or double-click an associated file).
@@ -60,11 +60,11 @@ A local video player and IPTV player built on PySide6 and libmpv, with a modern,
 
 ## Download and install
 
-Current version: **v1.0.7**. A Windows x64 single-file EXE is provided. The v1.0.3 macOS DMGs remain published but are no longer maintained.
+Current version: **v1.0.8**. A Windows x64 single-file EXE is provided. The v1.0.3 macOS DMGs remain published but are no longer maintained.
 
 | Platform                | File                                   | Notes                                                                  |
 | ----------------------- | -------------------------------------- | ---------------------------------------------------------------------- |
-| Windows 10 / 11 x64     | `CXPurePlayer-v1.0.7-win-x64.exe`      | Single-file EXE, no install needed, bundles LGPL libmpv and Qt runtime |
+| Windows 10 / 11 x64     | `CXPurePlayer-v1.0.8-win-x64.exe`      | Single-file EXE, no install needed, bundles LGPL libmpv and Qt runtime |
 | macOS 11+ Apple Silicon | `CXPurePlayer-v1.0.3-macos-arm64.dmg`  | v1.0.3 only, no further maintenance                                    |
 | macOS 11+ Intel         | `CXPurePlayer-v1.0.3-macos-x86_64.dmg` | v1.0.3 only, no further maintenance                                    |
 
@@ -161,6 +161,8 @@ v1.0.6 added: media properties and the Tab info overlay now use MediaInfo; the p
 
 v1.0.7 added: the properties report follows the PotPlayer reference layout — General / Video / Audio / Text / Menu stay strictly separated, fields and value spellings match the reference (hex IDs, duration to seconds, sized bit rates, stream sizes with percentages), internal counters are hidden while useful extra fields are kept; the Screenshot submenu in the right-click menu now follows the selected language; checkboxes and radio buttons show a check mark / dot instead of a solid filled indicator.
 
+v1.0.8 added: the properties dialog is fixed at 480×600 and cannot be resized; the Help menu gains an Update entry that checks GitHub Releases in the background, offers to download the Windows x64 build next to the EXE and restart into it, with all prompts following the selected language; the File menu no longer lists channel-list import/export; channel-list export moves under the IPTV menu right below import; the IPTV menu entry "Show Recording Tasks" is renamed to "Recording Tasks" and "Show Channel Panel" to "Channel Panel"; the duplicate "New Recording Task" entry is removed from the IPTV menu (it remains inside the Recording Tasks window).
+
 Out of scope for the current version:
 
 - P1: A/V sync, subtitle styling, recent files and playlist persistence, always-on-top, custom aspect ratio, instant recording, recording confirmation, channel sorting and toggle, external track removal / subtitle encoding UI, screenshot format output and JPG quality, OSD auto-hide, mixed-DPI multi-monitor follow, About dialog version details.
@@ -191,7 +193,7 @@ Windows x64 single-file EXE with PyInstaller:
 python -m PyInstaller --clean --noconfirm --distpath dist --workpath build build_tools/windows/build_x64.spec
 ```
 
-The output is `dist/CXPurePlayer-v1.0.7-win-x64.exe`. The build script trims unused Qt binaries after `Analysis()`, keeping only QtCore / QtGui / QtWidgets and the qwindows, qico, qjpeg, and style plugins. To keep the full Qt collection for troubleshooting, set `CXPUREPLAYER_KEEP_QT_ALL=1` before building.
+The output is `dist/CXPurePlayer-v1.0.8-win-x64.exe`. The build script trims unused Qt binaries after `Analysis()`, keeping only QtCore / QtGui / QtWidgets and the qwindows, qico, qjpeg, and style plugins. To keep the full Qt collection for troubleshooting, set `CXPUREPLAYER_KEEP_QT_ALL=1` before building.
 
 The macOS app bundle must be built on macOS. No macOS builds are maintained from v1.0.4 on; the v1.0.3 spec and workflow steps remain in the repository for reference only.
 

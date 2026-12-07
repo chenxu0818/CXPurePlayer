@@ -24,7 +24,8 @@ class PropertiesDialog(QDialog):
         self.setWindowTitle(tr("属性信息"))
         set_window_icon(self)
         self._last_info = None
-        self.setMinimumSize(metrics.s(720), metrics.s(560))
+        # v1.0.8：固定 480×600，不允许拖动调整（与录制任务弹窗一致走界面缩放）。
+        self.setFixedSize(metrics.s(480), metrics.s(600))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(metrics.s(12), metrics.s(12), metrics.s(12), metrics.s(12))
 
