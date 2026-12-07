@@ -670,6 +670,10 @@ class MainWindow(QMainWindow):
         apply_theme(app, self.settings.theme, self.metrics)
         self.metrics.apply_font(app)
         self.dock.set_stable_width(self.metrics.s(300))
+        # 停靠态下 QMainWindow 按内容控件的尺寸提示分配宽度，会忽略抽屉自身的
+        # sizeHint（实测普通窗口被撑到 361、最大化压到 210）。固定内容宽度，
+        # 让普通窗口 / 最大化 / 全屏三种状态都稳定在 300。
+        self.dock_contents.setFixedWidth(self.metrics.s(300))
         self.dock.setWindowTitle(tr("播放列表"))
         install_qt_translator(app, self.settings.language)
         self.setWindowTitle(tr("应用名称"))
@@ -2036,13 +2040,17 @@ class MainWindow(QMainWindow):
         self._was_maximized_before_fullscreen = self.isMaximized()
         self._dock_visible_before_fullscreen = self.dock.isVisible()
         self._normal_geometry = self.saveGeometry()
-        # 右侧独立窗口在全屏下无处安放，先收回到抽屉再按浮层处理。
-        self._place_playlist(False)
+        # 先把抽屉收回停靠态（若曾为浮动），再移出停靠布局按浮层处理。
+        # 这段显隐是模式切换的内部动作，屏蔽 visibilityChanged，避免 hide()
+        # 把 _playlist_visible 误复位、退出全屏后播放列表无法恢复。
+        dock_blocker = QSignalBlocker(self.dock)
+        self._place_playlist()
         # 全屏时把播放列表从 QMainWindow 停靠布局移出，作为 central 的浮层子控件：
         # 停靠部件会覆盖视频区右侧整列并压住底部控制栏的列表按钮，导致无法再次收缩。
         self.removeDockWidget(self.dock)
         self.dock.setParent(central)
         self.dock.hide()
+        del dock_blocker
 
         # 记录移除前的真实索引，退出时按原顺序插回。
         # 不能硬编码：player_widget 占据索引 2，进度条/控制栏在其后（3、4），
@@ -2195,10 +2203,15 @@ class MainWindow(QMainWindow):
             widget.show()
         self._full_overlay_widgets = []
 
-        # 退出全屏：把浮层形态的播放列表重新停靠回右侧，并恢复进入前的可见性
+        # 退出全屏：把浮层形态的播放列表重新停靠回右侧，并恢复进入前的可见性。
+        # addDockWidget 会触发 visibilityChanged(False)，同样屏蔽，避免把
+        # _playlist_visible 改错导致播放列表再也不显示。
+        dock_blocker = QSignalBlocker(self.dock)
         self.dock.setParent(self)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.dock)
         self._sync_playlist_placement()
+        del dock_blocker
+        self.control.list_btn.setChecked(self._playlist_visible)
         self._position_status_toast()
         if self.osd.isVisible():
             self.osd.refresh_geometry()
@@ -2226,70 +2239,41 @@ class MainWindow(QMainWindow):
     def _toggle_playlist_dock(self) -> None:
         self._set_playlist_visible(not getattr(self, "_playlist_visible", False))
 
-    def _playlist_should_float(self) -> bool:
-        return bool(getattr(self, "_playlist_visible", False)
-                    and not self._fullscreen and not self.isMaximized())
-
     def _set_playlist_visible(self, visible: bool) -> None:
         self._playlist_visible = bool(visible)
         # 显隐抽屉会触发 visibilityChanged；用 QSignalBlocker 屏蔽，避免它把
         # 刚设置好的状态按旧的可见性改回去。
         blocker = QSignalBlocker(self.dock)
-        self._place_playlist(self._playlist_should_float())
+        self._place_playlist()
         del blocker
         self.control.list_btn.setChecked(visible)
 
-    def _place_playlist(self, floating: bool) -> None:
-        """普通窗口下让抽屉浮起并放到右侧，最大化/全屏时收回停靠。"""
-        if floating:
-            if not self.dock.isFloating():
-                self.dock.setFloating(True)
-                # QDockWidget 浮动时系统会再加一层原生标题栏，导致窗口比主程序
-                # 高出一截。换成无边框 Tool 窗口后，只保留抽屉自带的标题栏，
-                # 顶边与主窗口严格对齐。必须整体替换标志（不能只按位或），
-                # 因为 QDockWidget 浮动态自带 CustomizeWindowHint 会屏蔽 Frameless。
-                self.dock.setWindowFlags(
-                    Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
-                )
-                self.dock.show()
+    def _place_playlist(self) -> None:
+        """v1.0.10：播放列表统一停靠在右侧，普通窗口与最大化/全屏处理一致。
+
+        旧版在普通窗口把抽屉浮起成独立 Tool 窗口放到主窗口右边；现在改为
+        始终留在 QMainWindow 的右侧停靠区，随主窗口缩放、不会被拖成悬浮窗。
+        全屏下抽屉已由 _enter_fullscreen 移出停靠布局作为浮层，此处只负责显隐。
+        """
+        if self.dock.isFloating():
+            self.dock.setFloating(False)
+            # 还原顺序不能颠倒：先回到停靠态，再恢复标志。
+            self.dock.setWindowFlags(self._dock_window_flags)
+        if self._playlist_visible:
             self.dock.show()
             self.dock.raise_()
-            self._position_playlist_float()
+            if self._fullscreen:
+                self._layout_fullscreen_overlays()
+                self.progress.raise_()
+                self.control.raise_()
         else:
-            if self.dock.isFloating():
-                self.dock.setFloating(False)
-                # 还原顺序不能颠倒：先回到停靠态，再恢复标志。
-                self.dock.setWindowFlags(self._dock_window_flags)
-            if self._playlist_visible:
-                self.dock.show()
-                self.dock.raise_()
-                if self._fullscreen:
-                    self._layout_fullscreen_overlays()
-                    self.progress.raise_()
-                    self.control.raise_()
-            else:
-                self.dock.hide()
-
-    def _position_playlist_float(self) -> None:
-        if not self.dock.isFloating() or not self.dock.isVisible():
-            return
-        screen = self.screen()
-        area = screen.availableGeometry() if screen else QRect(self.x(), self.y(), 1920, 1080)
-        width = self.dock.width()
-        height = self.height()
-        gap = self.metrics.s(4)
-        x = self.x() + self.width() + gap
-        if x + width > area.right():
-            x = max(area.left(), area.right() - width)
-        y = min(max(area.top(), self.y()), max(area.top(), area.bottom() - height))
-        self.dock.setGeometry(x, y, width, height)
+            self.dock.hide()
 
     def _sync_playlist_placement(self) -> None:
-        self._place_playlist(self._playlist_should_float())
+        self._place_playlist()
 
     def moveEvent(self, event) -> None:  # noqa: N802
         super().moveEvent(event)
-        self._position_playlist_float()
 
     def _show_iptv_panel(self) -> None:
         self._set_playlist_visible(True)

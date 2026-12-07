@@ -1,4 +1,4 @@
-# CXPurePlayer v1.0.9
+# CXPurePlayer v1.0.10
 
 English · [简体中文](README.zh-CN.md)
 
@@ -8,7 +8,7 @@ A local video player and IPTV player built on PySide6 and libmpv, with a modern,
 
 ## Features
 
-### Implemented (v1.0.0 baseline + v1.0.1 / v1.0.2 / v1.0.3 / v1.0.4 / v1.0.5 / v1.0.6 / v1.0.7 / v1.0.8 / v1.0.9)
+### Implemented (v1.0.0 baseline + v1.0.1 / v1.0.2 / v1.0.3 / v1.0.4 / v1.0.5 / v1.0.6 / v1.0.7 / v1.0.8 / v1.0.9 / v1.0.10)
 
 - Local playback: play / pause / stop / seeking / fullscreen / mute and volume, with 8 speed steps. The current speed is shown as a badge in the top-right of the title bar (for example `0.75x`, `1.0x`, `1.25x`); click it to switch instantly.
 - Open files: `Ctrl+O`, drag and drop onto the video area, command-line arguments, and Windows file association (right-click Open With or double-click an associated file).
@@ -60,11 +60,11 @@ A local video player and IPTV player built on PySide6 and libmpv, with a modern,
 
 ## Download and install
 
-Current version: **v1.0.9**. A Windows x64 single-file EXE is provided. The v1.0.3 macOS DMGs remain published but are no longer maintained.
+Current version: **v1.0.10**. A Windows x64 single-file EXE is provided. The v1.0.3 macOS DMGs remain published but are no longer maintained.
 
 | Platform                | File                                   | Notes                                                                  |
 | ----------------------- | -------------------------------------- | ---------------------------------------------------------------------- |
-| Windows 10 / 11 x64     | `CXPurePlayer-v1.0.9-win-x64.exe`      | Single-file EXE, no install needed, bundles LGPL libmpv and Qt runtime |
+| Windows 10 / 11 x64     | `CXPurePlayer-v1.0.10-win-x64.exe`      | Single-file EXE, no install needed, bundles LGPL libmpv and Qt runtime |
 | macOS 11+ Apple Silicon | `CXPurePlayer-v1.0.3-macos-arm64.dmg`  | v1.0.3 only, no further maintenance                                    |
 | macOS 11+ Intel         | `CXPurePlayer-v1.0.3-macos-x86_64.dmg` | v1.0.3 only, no further maintenance                                    |
 
@@ -165,6 +165,8 @@ v1.0.8 added: the properties dialog is fixed at 480×600 and cannot be resized; 
 
 v1.0.9 added: the video right-click menu gains a Speed submenu and a Recording Tasks entry; the frameless floating playlist in a normal window now closes with one click from its title-bar X and uses a fixed 300 px width in both normal and fullscreen modes; MPEG Audio Layer 2 (MP2) tracks are reported as MPEG2 Audio instead of MP3 in both the control bar and the Tab info overlay.
 
+v1.0.10 changed: the playlist no longer floats as a separate frameless window to the right in normal-window mode; it now stays docked inside the main window just like maximized mode, still 300 px wide and closable with one click. Entering and leaving fullscreen keeps the docked playlist visible.
+
 Out of scope for the current version:
 
 - P1: A/V sync, subtitle styling, recent files and playlist persistence, always-on-top, custom aspect ratio, instant recording, recording confirmation, channel sorting and toggle, external track removal / subtitle encoding UI, screenshot format output and JPG quality, OSD auto-hide, mixed-DPI multi-monitor follow, About dialog version details.
@@ -195,7 +197,7 @@ Windows x64 single-file EXE with PyInstaller:
 python -m PyInstaller --clean --noconfirm --distpath dist --workpath build build_tools/windows/build_x64.spec
 ```
 
-The output is `dist/CXPurePlayer-v1.0.9-win-x64.exe`. The build script trims unused Qt binaries after `Analysis()`, keeping only QtCore / QtGui / QtWidgets and the qwindows, qico, qjpeg, and style plugins. To keep the full Qt collection for troubleshooting, set `CXPUREPLAYER_KEEP_QT_ALL=1` before building.
+The output is `dist/CXPurePlayer-v1.0.10-win-x64.exe`. The build script trims unused Qt binaries after `Analysis()`, keeping only QtCore / QtGui / QtWidgets and the qwindows, qico, qjpeg, and style plugins. To keep the full Qt collection for troubleshooting, set `CXPUREPLAYER_KEEP_QT_ALL=1` before building.
 
 The macOS app bundle must be built on macOS. No macOS builds are maintained from v1.0.4 on; the v1.0.3 spec and workflow steps remain in the repository for reference only.
 

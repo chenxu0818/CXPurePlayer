@@ -19,8 +19,8 @@ def _app():
 
 
 def test_version_is_109():
-    assert APP_VERSION == "v1.0.9"
-    assert APP_VERSION_TAG == "v1.0.9"
+    assert APP_VERSION == "v1.0.10"
+    assert APP_VERSION_TAG == "v1.0.10"
 
 
 def test_mpeg_audio_layer2_is_mp2_not_mp3():
@@ -53,11 +53,13 @@ def test_context_menu_has_speed_and_record_tasks():
 
 
 def test_float_dock_close_button_resets_state():
-    """浮动抽屉点 X 关闭后，_playlist_visible 必须复位，再点一次即可重新显示。"""
+    """抽屉点 X 关闭后，_playlist_visible 必须复位，再点一次即可重新显示。"""
     app = _app()
     from app.ui.main_window import MainWindow
 
     win = MainWindow()
+    win.showNormal()
+    app.processEvents()
     win._set_playlist_visible(True)
     app.processEvents()
     assert win.dock.isVisible() and win._playlist_visible
@@ -78,7 +80,7 @@ def test_float_dock_close_button_resets_state():
 
 
 def test_float_and_fullscreen_dock_width_consistent():
-    """普通窗口浮动与全屏停靠宽度取同一 sizeHint，不再差 20px。"""
+    """普通窗口与全屏两种模式下播放列表宽度均为 300。"""
     app = _app()
     from app.ui.main_window import MainWindow
 
@@ -87,15 +89,15 @@ def test_float_and_fullscreen_dock_width_consistent():
     app.processEvents()
     win._set_playlist_visible(True)
     app.processEvents()
-    float_w = win.dock.width()
+    normal_w = win.dock.width()
 
     win._toggle_fullscreen()
     app.processEvents()
     win._set_playlist_visible(True)
     app.processEvents()
     full_w = win.dock.width()
-    # 两种模式都固定取 sizeHint=300；仅当窗口窄于 300 时才收窄。
-    assert float_w == 300
+    # 两种模式都固定 300；仅当窗口窄于 300 时才收窄。
+    assert normal_w == 300
     assert full_w == 300
-    assert float_w == win.dock.sizeHint().width()
+    assert normal_w == win.dock.sizeHint().width()
     win.close()
