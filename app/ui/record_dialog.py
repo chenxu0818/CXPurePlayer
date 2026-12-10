@@ -647,6 +647,7 @@ class RecordTasksDialog(QDialog):
                 TaskStatus.RECORDING.value: "#ff5d73",
                 TaskStatus.COMPLETED.value: "#37d39b",
                 TaskStatus.WAITING.value: "#ffb454",
+                TaskStatus.PARTIAL.value: "#ff9f43",
             }.get(task.status, "#8d97a5")
             output = task.output or ""
             directory = os.path.dirname(output) if output else task.record_dir
@@ -666,6 +667,8 @@ class RecordTasksDialog(QDialog):
                 cell.setData(Qt.ItemDataRole.UserRole, task.id)
                 if column == self.COL_STATUS:
                     cell.setForeground(QColor(color))
+                    if task.error:
+                        cell.setToolTip(task.error)
                 if column in (self.COL_CONTENT, self.COL_TIME,
                               self.COL_OUTPUT_DIR, self.COL_OUTPUT_FILE):
                     cell.setTextAlignment(
@@ -713,9 +716,10 @@ class RecordTasksDialog(QDialog):
         recording = task is not None and task.status == TaskStatus.RECORDING.value
         self.stop_btn.setEnabled(recording)
         self.cancel_btn.setEnabled(task is not None)
-        # 已完成的任务不再允许编辑，避免改动历史录制记录。
+        # 已完成/部分录制的任务不再允许编辑，避免改动历史录制记录。
         self.edit_btn.setEnabled(
-            task is not None and task.status != TaskStatus.COMPLETED.value
+            task is not None
+            and task.status not in (TaskStatus.COMPLETED.value, TaskStatus.PARTIAL.value)
         )
         self.delete_btn.setEnabled(task is not None)
         self.open_file_btn.setEnabled(task is not None and bool(task.output))

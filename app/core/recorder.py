@@ -10,9 +10,9 @@ from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from PySide6.QtCore import QObject, Signal, QTimer
+from PySide6.QtCore import QObject, QThread, Signal, QTimer
 
-from . import ffmpeg_recorder
+from . import ffmpeg_recorder, record_quality
 from .iptv_store import RecordStore, new_task_id
 from .logger import log_error, log_info, record_logger
 from .models import Channel, RecordTask, TaskStatus
@@ -20,6 +20,21 @@ from .settings import AppSettings, ensure_bin_path, normalise_path
 
 _ILLEGAL = re.compile(r'[\\/:*?"<>|]')
 _MIN_FREE_BYTES = 200 * 1024 * 1024
+
+
+class _QualityCheckThread(QThread):
+    """后台扫描录制文件时间戳空洞，结果通过信号回主线程。"""
+
+    result = Signal(str, object)  # task_id, QualityReport
+
+    def __init__(self, path: str, task_id: str, parent=None) -> None:
+        super().__init__(parent)
+        self.path = path
+        self.task_id = task_id
+
+    def run(self) -> None:
+        report = record_quality.inspect_recording(self.path)
+        self.result.emit(self.task_id, report)
 
 
 def sanitize(text: str) -> str:
@@ -203,6 +218,10 @@ class Recorder(QObject):
         self._instances: Dict[str, object] = {}
         self._backend: Dict[str, str] = {}
         self._retry_count: Dict[str, int] = {}
+        # v1.1.2：ffmpeg stderr 日志路径 + 后台质量检查线程（防 GC）。
+        self._ffmpeg_logs: Dict[str, str] = {}
+        self._quality_checks: Dict[str, QThread] = {}
+        self._quality_workers: List[QThread] = []
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._tick)
@@ -482,7 +501,11 @@ class Recorder(QObject):
         use_ffmpeg = ffmpeg_recorder.has_ffmpeg()
         instance = None
         if use_ffmpeg:
-            instance = ffmpeg_recorder.spawn(task.url, path)
+            # v1.1.2：stderr 落到独立日志，停止后汇总源流错误（坏片/过期分片）。
+            log_path = ffmpeg_recorder.stderr_log_path(path, task.id)
+            instance = ffmpeg_recorder.spawn(task.url, path, log_path=log_path)
+            if instance is not None:
+                self._ffmpeg_logs[task.id] = log_path
         if instance is None:
             # 回退：libmpv stream-record
             use_ffmpeg = False
@@ -561,14 +584,75 @@ class Recorder(QObject):
         self._instances.pop(task.id, None)
         self._retry_if_needed(task)
 
+    def _log_ffmpeg_errors(self, task_id: str) -> None:
+        """把本次 ffmpeg stderr 里的关键错误写入录制日志。"""
+        log_path = self._ffmpeg_logs.pop(task_id, "")
+        if not log_path:
+            return
+        summary = record_quality.summarize_ffmpeg_log(log_path)
+        if summary:
+            record_logger.warning(f"任务 {task_id} ffmpeg 源流错误：{summary}")
+
+    def _finish_quality_check(self, task: RecordTask, report: record_quality.QualityReport) -> None:
+        """ffprobe 扫描完成回调：超阈值时把任务标记为部分录制。"""
+        summary = report.summary()
+        if not summary:
+            return
+        if not report.is_partial:
+            record_logger.info(f"任务 {task.id} 质量检查：{summary}")
+            return
+        task.status = TaskStatus.PARTIAL.value
+        task.error = f"{summary}；源流分片丢失，文件画面不完整"
+        record_logger.warning(f"任务 {task.id} 标记为部分录制：{summary}")
+        self._notify(task)
+
+    def _start_quality_check(self, task: RecordTask) -> None:
+        """到点/手动停止后异步扫描输出文件，避免大文件卡住 UI。"""
+        path = task.output
+        if not path or not os.path.isfile(path):
+            return
+        worker = _QualityCheckThread(path, task.id)
+        worker.result.connect(
+            lambda tid, report, t=task: self._on_quality_result(tid, report, t)
+        )
+        worker.finished.connect(lambda w=worker: self._drop_quality_worker(w))
+
+        def _run(tid=task.id):
+            self._quality_checks[tid] = worker
+            worker.start()
+
+        QTimer.singleShot(0, _run)
+
+    def _on_quality_result(
+        self, task_id: str, report: record_quality.QualityReport, task: RecordTask
+    ) -> None:
+        # 循环任务在 stop_task 中已重排为下一次等待，本次的完成态已被覆盖，
+        # 此时不再改写任务状态，只在日志里留下质量结论。
+        if self.find(task.id) is task and task.status == TaskStatus.COMPLETED.value:
+            self._finish_quality_check(task, report)
+        else:
+            summary = report.summary()
+            if summary:
+                level = "部分录制" if report.is_partial else "质量检查"
+                record_logger.warning(f"任务 {task_id} {level}（已重排）：{summary}")
+
+    def _drop_quality_worker(self, worker: QThread) -> None:
+        if worker in self._quality_workers:
+            self._quality_workers.remove(worker)
+        worker.deleteLater()
+        for task_id, value in list(self._quality_checks.items()):
+            if value is worker:
+                self._quality_checks.pop(task_id, None)
+
     def stop_task(self, task_id: str, *, user: bool = True) -> str:
         """正常收尾：先清空 stream-record 让 muxer 写尾，再终止实例。"""
         task = self.find(task_id)
         if task is None:
             return "任务不存在"
         instance = self._instances.pop(task_id, None)
+        used_ffmpeg = self._backend.get(task_id) == "ffmpeg"
         if instance is not None:
-            if self._backend.get(task_id) == "ffmpeg":
+            if used_ffmpeg:
                 ffmpeg_recorder.stop(instance)
             else:
                 try:
@@ -580,6 +664,8 @@ class Recorder(QObject):
                 except Exception:
                     pass
         self._backend.pop(task_id, None)
+        if used_ffmpeg:
+            self._log_ffmpeg_errors(task_id)
         task.status = TaskStatus.COMPLETED.value
         task.stopped_ts = int(time.time())
         if task.output and os.path.isfile(task.output):
@@ -589,11 +675,14 @@ class Recorder(QObject):
             f"{task.output} | {task.size} bytes"
         )
         # 循环任务完成本次后自动顺延到下一次；单次任务保持已完成。
-        if self._reschedule(task):
+        rescheduled = self._reschedule(task)
+        if rescheduled:
             record_logger.info(
                 f"任务 {task_id} 为循环任务，已重排下一次至 {task.start_time}"
             )
         self._notify(task)
+        if used_ffmpeg and not rescheduled:
+            self._start_quality_check(task)
         return ""
 
     def cancel_task(self, task_id: str) -> str:
@@ -603,8 +692,9 @@ class Recorder(QObject):
         if task.status not in (TaskStatus.WAITING.value, TaskStatus.RECORDING.value):
             return "当前状态不可取消"
         instance = self._instances.pop(task_id, None)
+        used_ffmpeg = self._backend.get(task_id) == "ffmpeg"
         if instance is not None:
-            if self._backend.get(task_id) == "ffmpeg":
+            if used_ffmpeg:
                 ffmpeg_recorder.stop(instance)
             else:
                 try:
@@ -612,6 +702,8 @@ class Recorder(QObject):
                 except Exception:
                     pass
         self._backend.pop(task_id, None)
+        if used_ffmpeg:
+            self._log_ffmpeg_errors(task_id)
         task.status = TaskStatus.CANCELLED.value
         task.error = "用户取消"
         record_logger.warning(f"取消录制 {task_id} | {task.channel}")

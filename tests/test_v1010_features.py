@@ -17,8 +17,8 @@ def _app():
 
 
 def test_version_is_1010():
-    assert APP_VERSION == "v1.1.1"
-    assert APP_VERSION_TAG == "v1.1.1"
+    assert APP_VERSION == "v1.1.2"
+    assert APP_VERSION_TAG == "v1.1.2"
 
 
 def test_normal_window_playlist_is_docked_not_floating():

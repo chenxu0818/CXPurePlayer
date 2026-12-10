@@ -1,4 +1,4 @@
-"""v1.1.1 回归：视频打开刷新播放列表、IPTV 底部按钮移除、分组重命名。"""
+"""v1.1.2 回归：视频打开刷新播放列表、IPTV 底部按钮移除、分组重命名。"""
 
 from __future__ import annotations
 
@@ -26,8 +26,8 @@ def _group_item(panel, name):
 
 
 def test_version_is_111():
-    assert APP_VERSION == "v1.1.1"
-    assert APP_VERSION_TAG == "v1.1.1"
+    assert APP_VERSION == "v1.1.2"
+    assert APP_VERSION_TAG == "v1.1.2"
 
 
 def test_iptv_panel_has_no_bottom_edit_delete_buttons():
