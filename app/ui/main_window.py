@@ -935,8 +935,11 @@ class MainWindow(QMainWindow):
         had_media = bool(getattr(self, "_current_path", ""))
         # 播放目标始终是用户实际打开的第一个文件，与列表展示顺序无关
         target = paths[0]
-        # 打开/拖放/文件关联：把本地视频所在目录的全部视频一并入列（按文件名排序）；
-        # play=None（播放列表「添加文件」）不扩展，避免每次添加都带上整目录。
+        # 打开/拖放/文件关联（play=True）：先把旧列表（含 m3u 频道）清空，
+        # 再刷新为本次视频所在目录的文件列表，避免残留上一份 m3u/视频列表。
+        # play=None（播放列表「添加文件」）不清空、不扩展，只追加所选文件。
+        if play is True:
+            self.playlist_panel.clear()
         listing = self._sibling_videos(paths) if play is True else paths
         self.playlist_panel.add_paths(listing)
         self.playlist = self.playlist_panel.paths

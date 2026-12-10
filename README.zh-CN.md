@@ -1,4 +1,4 @@
-# CXPurePlayer v1.1.0
+# CXPurePlayer v1.1.1
 
 [English](README.md) · 简体中文
 
@@ -8,7 +8,7 @@
 
 ## 功能特性
 
-### 已实现（v1.0.0 基线 + v1.0.1 / v1.0.2 / v1.0.3 / v1.0.4 / v1.0.5 / v1.0.6 / v1.0.7 / v1.0.8 / v1.0.9 / v1.0.10 / v1.1.0 增强）
+### 已实现（v1.0.0 基线 + v1.0.1 / v1.0.2 / v1.0.3 / v1.0.4 / v1.0.5 / v1.0.6 / v1.0.7 / v1.0.8 / v1.0.9 / v1.0.10 / v1.1.0 / v1.1.1 增强）
 
 - 本地播放：播放 / 暂停 / 停止 / 进度定位 / 全屏 / 静音与音量调节，支持 8 档倍速；倍速在标题栏右上角以实际档位徽标展示（如「0.75x」「1.0x」「1.25x」），点击即选即生效。
 - 文件打开：菜单 `Ctrl+O`、拖放文件到视频区、命令行参数，以及右键「打开方式」或双击关联文件均可打开本地视频。
@@ -60,11 +60,11 @@
 
 ## 下载与安装
 
-当前版本：**v1.1.0**。提供 Windows x64 单文件 EXE；v1.0.3 的 macOS DMG 仍保留发布，但不再维护。
+当前版本：**v1.1.1**。提供 Windows x64 单文件 EXE；v1.0.3 的 macOS DMG 仍保留发布，但不再维护。
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | `CXPurePlayer-v1.1.0-win-x64.exe` | 单文件 EXE，无需安装，内置 LGPL 版 libmpv 与 Qt 运行时 |
+| Windows 10 / 11 x64 | `CXPurePlayer-v1.1.1-win-x64.exe` | 单文件 EXE，无需安装，内置 LGPL 版 libmpv 与 Qt 运行时 |
 | macOS 11+ Apple Silicon | `CXPurePlayer-v1.0.3-macos-arm64.dmg` | 仅 v1.0.3，不再维护 |
 | macOS 11+ Intel | `CXPurePlayer-v1.0.3-macos-x86_64.dmg` | 仅 v1.0.3，不再维护 |
 
@@ -168,6 +168,8 @@ v1.0.10 修改：普通窗口下播放列表不再悬浮为右侧独立无边框
 
 v1.1.0 修改：截图对话框的「浏览」按钮高度与「关闭」按钮一致；启动后显示系统托盘图标，设置中新增「关闭配置」（默认最小化到托盘，或退出）；打开 m3u/m3u8 文件会导入文件里的全部频道并播放第一个，不再把播放列表当作单个媒体。
 
+v1.1.1 修改：打开 m3u/m3u8 后再打开视频时，播放列表会刷新为视频所在目录的文件列表；IPTV 面板移除底部「编辑 / 删除」按钮（频道右键菜单仍保留）；分组右键可编辑分组名，同步修改组内所有频道，且不允许重名。
+
 以下内容**不属于当前版本已交付范围**：
 
 - P1 增强：音画同步、字幕样式、最近文件与列表持久化、窗口置顶与自定义画面比例设置、立即录制、录制二次确认、频道排序与禁用切换、外挂轨道移除 / 字幕编码 UI、截图格式输出与 JPG 质量、OSD 自动隐藏、混合 DPI 多屏自动跟随、关于对话框版本详情。
@@ -198,7 +200,7 @@ Windows x64 单文件 EXE 使用 PyInstaller 构建：
 python -m PyInstaller --clean --noconfirm --distpath dist --workpath build build_tools/windows/build_x64.spec
 ```
 
-产物为 `dist/CXPurePlayer-v1.1.0-win-x64.exe`。构建脚本在 `Analysis()` 后裁剪 PySide6 hook 全量收集但项目未使用的 Qt 二进制，仅保留运行所需的 QtCore / QtGui / QtWidgets 与 qwindows、qico、qjpeg、样式插件。如需应急恢复全量打包，可在构建前设置环境变量 `CXPUREPLAYER_KEEP_QT_ALL=1`。
+产物为 `dist/CXPurePlayer-v1.1.1-win-x64.exe`。构建脚本在 `Analysis()` 后裁剪 PySide6 hook 全量收集但项目未使用的 Qt 二进制，仅保留运行所需的 QtCore / QtGui / QtWidgets 与 qwindows、qico、qjpeg、样式插件。如需应急恢复全量打包，可在构建前设置环境变量 `CXPUREPLAYER_KEEP_QT_ALL=1`。
 
 macOS 应用包需在 macOS 上构建。自 v1.0.4 起不再维护 macOS 构建；仓库中的 v1.0.3 spec 与 workflow 步骤仅作参考。
 

@@ -14,10 +14,7 @@ from PySide6.QtWidgets import (
 
 from ..core.i18n import tr
 from ..core.models import Channel
-from .dialog_utils import (
-    TextInputDialog, compact_button, get_open_files, get_save_file,
-    localized_button_width,
-)
+from .dialog_utils import TextInputDialog, get_open_files, get_save_file
 from .icons import icon
 from .widget_utils import auto_retranslate
 
@@ -71,20 +68,7 @@ class IptvPanel(QWidget):
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._on_channel_menu)
         layout.addWidget(self.tree, 2)
-
-        row = QHBoxLayout()
-        self.edit_btn = QPushButton(tr("编辑"))
-        self.edit_btn.clicked.connect(self._on_edit_channel)
-        self.delete_btn = QPushButton(tr("删除"))
-        self.delete_btn.clicked.connect(self._on_delete_channel)
-        row.addWidget(self.edit_btn)
-        row.addWidget(self.delete_btn)
-        row.addStretch(1)
-        layout.addLayout(row)
-
-        # 页面内文字按钮统一 compact 高度；add/import/export 为图标按钮不在此列。
-        for btn in (self.edit_btn, self.delete_btn):
-            compact_button(btn, m, width=None)
+        # v1.1.1：移除底部「编辑 / 删除」按钮，改由频道右键菜单提供这些操作。
 
     def _section_label(self, text: str) -> QLabel:
         label = QLabel(text)
@@ -96,11 +80,6 @@ class IptvPanel(QWidget):
         self.add_btn.setToolTip(tr("新增频道"))
         self.import_btn.setToolTip(tr("导入"))
         self.export_btn.setToolTip(tr("导出"))
-        self.edit_btn.setText(tr("编辑"))
-        self.delete_btn.setText(tr("删除"))
-        # 按三语最长译文固定宽度：中/英切换时按钮不变宽，且英文全称不截断。
-        self.edit_btn.setFixedWidth(localized_button_width(self.edit_btn, "编辑", self.m))
-        self.delete_btn.setFixedWidth(localized_button_width(self.delete_btn, "删除", self.m))
         self._render_channels()
 
     # ---------- 频道 ----------
@@ -119,6 +98,7 @@ class IptvPanel(QWidget):
         for group_name, items in groups.items():
             parent = QTreeWidgetItem([f"📁 {group_name}  ({len(items)})"])
             parent.setData(0, Qt.ItemDataRole.UserRole, None)
+            parent.setData(0, Qt.ItemDataRole.UserRole + 1, group_name)
             for channel in items:
                 child = QTreeWidgetItem([("○ " if not channel.enabled else "") + channel.name])
                 child.setData(0, Qt.ItemDataRole.UserRole, channel)
@@ -144,6 +124,12 @@ class IptvPanel(QWidget):
             return
         channel = item.data(0, Qt.ItemDataRole.UserRole)
         if channel is None:
+            group = item.data(0, Qt.ItemDataRole.UserRole + 1)
+            if not group:
+                return
+            menu = QMenu(self)
+            menu.addAction(tr("编辑分组"), lambda: self._on_edit_group(item))
+            menu.exec(self.tree.mapToGlobal(pos))
             return
         menu = QMenu(self)
         menu.addAction(tr("播放"), lambda: self.playChannel.emit(channel))
@@ -151,6 +137,30 @@ class IptvPanel(QWidget):
         menu.addAction(tr("新建录制任务"), lambda: self.newTask.emit(channel))
         menu.addAction(tr("删除"), self._on_delete_channel)
         menu.exec(self.tree.mapToGlobal(pos))
+
+    def _on_edit_group(self, item: QTreeWidgetItem) -> None:
+        """重命名分组：只改分组名，组内所有频道同步更新；名称不可重复。"""
+        old_group = item.data(0, Qt.ItemDataRole.UserRole + 1)
+        if not old_group:
+            return
+        name, ok = TextInputDialog.get_text(
+            self, tr("编辑分组"), tr("分组名称"), old_group, metrics=self.m
+        )
+        if not ok:
+            return
+        new_group = name.strip()
+        if not new_group:
+            QMessageBox.warning(self, tr("提示"), tr("分组名称不能为空"))
+            return
+        if new_group == old_group:
+            return
+        if any(channel.group == new_group for channel in self._channels):
+            QMessageBox.warning(self, tr("提示"), tr("分组名称已存在"))
+            return
+        for channel in self._channels:
+            if channel.group == old_group:
+                channel.group = new_group
+        self._emit_channels()
 
     def _on_add_channel(self) -> None:
         name, ok = TextInputDialog.get_text(
