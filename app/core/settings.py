@@ -166,6 +166,7 @@ class AppSettings:
         "record_retry_interval": 30,
         "osd_auto_hide": False,
         "log_retention_days": 30,
+        "close_action": "minimize",
     }
 
     def __init__(self) -> None:
@@ -384,6 +385,19 @@ class AppSettings:
         except (TypeError, ValueError):
             number = 30
         self.set("log_retention_days", min(365, max(1, number)))
+
+    @property
+    def close_action(self) -> str:
+        """关闭行为：minimize（默认，最小化到托盘）/ quit（退出进程）。
+
+        旧配置或非法值统一归为 minimize，保证升级用户不会突然变成退出。
+        """
+        value = str(self.get("close_action", "minimize"))
+        return value if value in ("minimize", "quit") else "minimize"
+
+    @close_action.setter
+    def close_action(self, value: str) -> None:
+        self.set("close_action", value if value in ("minimize", "quit") else "minimize")
 
     @property
     def record_retry_interval(self) -> int:

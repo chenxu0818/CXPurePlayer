@@ -19,8 +19,8 @@ def _app():
 
 
 def test_version_is_109():
-    assert APP_VERSION == "v1.0.10"
-    assert APP_VERSION_TAG == "v1.0.10"
+    assert APP_VERSION == "v1.1.0"
+    assert APP_VERSION_TAG == "v1.1.0"
 
 
 def test_mpeg_audio_layer2_is_mp2_not_mp3():

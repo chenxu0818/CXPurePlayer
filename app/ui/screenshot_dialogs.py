@@ -136,7 +136,7 @@ class ThumbnailDialog(_BaseSnapshotDialog):
         self.output_edit.setText(
             os.path.join(user_data_root(), f"{_video_stem(self.player)}_thumbnail.png")
         )
-        pick = QPushButton(tr("浏览"))
+        pick = compact_button(QPushButton(tr("浏览")), self.m, width=None)
         pick.clicked.connect(self._pick_output)
         path_row = QHBoxLayout()
         path_row.addWidget(self.output_edit, 1)
@@ -229,7 +229,7 @@ class ContinuousDialog(_BaseSnapshotDialog):
         form.addRow(tr("文件名前缀"), self.prefix)
 
         self.dir_edit = QLineEdit(user_data_root())
-        pick = QPushButton(tr("浏览"))
+        pick = compact_button(QPushButton(tr("浏览")), self.m, width=None)
         pick.clicked.connect(self._pick_dir)
         path_row = QHBoxLayout()
         path_row.addWidget(self.dir_edit, 1)

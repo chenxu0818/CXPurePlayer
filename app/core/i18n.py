@@ -69,6 +69,11 @@ TRANSLATIONS = {
         "下载失败": "下载失败：{error}",
         "检查更新失败": "检查更新失败：{error}",
         "证书验证失败": "证书验证失败（绕过系统代理重试后仍失败）。请检查代理/VPN、安全软件的 HTTPS 扫描与系统时间后重试。",
+        "关闭配置": "关闭配置",
+        "最小化到托盘": "最小化（到托盘）",
+        "退出程序": "退出",
+        "显示主窗口": "显示主窗口",
+        "托盘提示": "CXPurePlayer 已最小化到托盘，双击图标可恢复窗口",
     },
     "zh_TW": {
         "文件(&F)": "檔案(&F)",
@@ -366,6 +371,11 @@ TRANSLATIONS = {
         "下载失败": "下載失敗：{error}",
         "检查更新失败": "檢查更新失敗：{error}",
         "证书验证失败": "憑證驗證失敗（繞過系統代理重試後仍失敗）。請檢查代理/VPN、安全軟體的 HTTPS 掃描與系統時間後重試。",
+        "关闭配置": "關閉設定",
+        "最小化到托盘": "最小化（至托盤）",
+        "退出程序": "結束",
+        "显示主窗口": "顯示主視窗",
+        "托盘提示": "CXPurePlayer 已最小化至托盤，雙擊圖示可還原視窗",
     },
     "en": {
         "文件(&F)": "&File",
@@ -663,6 +673,11 @@ TRANSLATIONS = {
         "下载失败": "Download failed: {error}",
         "检查更新失败": "Update check failed: {error}",
         "证书验证失败": "TLS certificate verification failed, even after retrying without the system proxy. Check your proxy/VPN, security software HTTPS scanning and system time, then try again.",
+        "关闭配置": "Close behavior",
+        "最小化到托盘": "Minimize (to tray)",
+        "退出程序": "Quit",
+        "显示主窗口": "Show main window",
+        "托盘提示": "CXPurePlayer was minimized to the tray. Double-click the icon to restore the window.",
     },
 }
 

@@ -136,6 +136,15 @@ class SettingsDialog(QDialog):
         self.autostart.setVisible(autostart.is_supported())
         form.addRow("", self.autostart)
 
+        self.close_action = QComboBox()
+        self.close_action.addItem(tr("最小化到托盘"), "minimize")
+        self.close_action.addItem(tr("退出程序"), "quit")
+        self.close_action.setProperty("item_source_0", "最小化到托盘")
+        self.close_action.setProperty("item_source_1", "退出程序")
+        close_index = 1 if self.settings.close_action == "quit" else 0
+        self.close_action.setCurrentIndex(close_index)
+        form.addRow(tr("关闭配置"), self.close_action)
+
         layout.addLayout(form)
         self.ok_btn = compact_button(QPushButton(tr("确定")), m)
         self.ok_btn.setObjectName("primaryButton")
@@ -180,6 +189,7 @@ class SettingsDialog(QDialog):
         self.remember.setChecked(bool(defaults["remember_position"]))
         self.autostart.setChecked(False)
         self.autostart.setVisible(autostart.is_supported())
+        self.close_action.setCurrentIndex(0)
 
     def _on_ok(self) -> None:
         self.settings.language = self.language.currentData()
@@ -193,6 +203,7 @@ class SettingsDialog(QDialog):
         self.settings.record_retry_interval = self.retry.value()
         self.settings.log_retention_days = self.log_retention.value()
         self.settings.set("remember_position", self.remember.isChecked())
+        self.settings.close_action = self.close_action.currentData()
         error = autostart.set_enabled(self.autostart.isChecked()) if autostart.is_supported() else ""
         if error:
             QMessageBox.warning(self, tr("提示"), f"{tr('设置开机自启动失败')}：{error}")

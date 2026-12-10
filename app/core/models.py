@@ -36,6 +36,8 @@ class PlaylistItem:
     name: str = ""
     duration: float = 0.0
     missing: bool = False
+    live: bool = False
+    channel: Optional["Channel"] = None
 
 
 @dataclass

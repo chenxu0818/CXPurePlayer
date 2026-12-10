@@ -12,13 +12,14 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.i18n import tr
-from ..core.models import PlaylistItem
+from ..core.models import Channel, PlaylistItem
 from .dialog_utils import compact_button
 from .icons import icon
 
 
 class PlaylistPanel(QWidget):
     playRequested = Signal(str)
+    playChannelRequested = Signal(object)
     removeRequested = Signal(str)
     propertiesRequested = Signal(str)
     openFolderRequested = Signal(str)
@@ -92,6 +93,20 @@ class PlaylistPanel(QWidget):
                 row.setForeground(QColor("#74829b"))
             self.list.addItem(row)
 
+    def add_channels(self, channels: list[Channel]) -> None:
+        """把 m3u/m3u8 里的频道加入普通播放列表（不触碰 IPTV 面板）。"""
+        existing = {item.path for item in self._items if item.live}
+        for channel in channels:
+            url = (channel.url or "").strip()
+            if not url or url in existing:
+                continue
+            existing.add(url)
+            item = PlaylistItem(path=url, name=channel.name or url, live=True, channel=channel)
+            self._items.append(item)
+            row = QListWidgetItem(item.name)
+            row.setToolTip(url)
+            self.list.addItem(row)
+
     def clear(self) -> None:
         self._items.clear()
         self.list.clear()
@@ -99,21 +114,35 @@ class PlaylistPanel(QWidget):
     def _on_double_click(self, item: QListWidgetItem) -> None:
         row = self.list.row(item)
         if 0 <= row < len(self._items):
-            self.playRequested.emit(self._items[row].path)
+            entry = self._items[row]
+            if entry.live and entry.channel is not None:
+                self.playChannelRequested.emit(entry.channel)
+            else:
+                self.playRequested.emit(entry.path)
 
     def _on_context_menu(self, pos) -> None:
         item = self.list.itemAt(pos)
         if item is None:
             return
         row = self.list.row(item)
-        path = self._items[row].path if 0 <= row < len(self._items) else ""
+        entry = self._items[row] if 0 <= row < len(self._items) else None
+        if entry is None:
+            return
         menu = QMenu(self)
-        actions = [
-            (tr("播放"), lambda: self.playRequested.emit(path)),
-            (tr("属性信息"), lambda: self.propertiesRequested.emit(path)),
-            (tr("打开目录"), lambda: self.openFolderRequested.emit(path)),
-            (tr("删除"), lambda: self.removeAt(row)),
-        ]
+        if entry.live and entry.channel is not None:
+            channel = entry.channel
+            actions = [
+                (tr("播放"), lambda: self.playChannelRequested.emit(channel)),
+                (tr("删除"), lambda: self.removeAt(row)),
+            ]
+        else:
+            path = entry.path
+            actions = [
+                (tr("播放"), lambda: self.playRequested.emit(path)),
+                (tr("属性信息"), lambda: self.propertiesRequested.emit(path)),
+                (tr("打开目录"), lambda: self.openFolderRequested.emit(path)),
+                (tr("删除"), lambda: self.removeAt(row)),
+            ]
         for text, slot in actions:
             action = menu.addAction(text)
             action.triggered.connect(slot)

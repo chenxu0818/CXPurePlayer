@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSlider, QAbstractSpinBox, QApplication, QComboBox,
     QDialog, QDockWidget, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
     QMenu, QMessageBox, QPushButton, QSizePolicy, QScrollBar, QSlider,
-    QStyle, QStyleOptionSlider, QTabWidget, QVBoxLayout, QWidget, QMenuBar,
+    QStyle, QStyleOptionSlider, QSystemTrayIcon, QTabWidget, QVBoxLayout,
+    QWidget, QMenuBar,
 )
 
 from ..core.i18n import i18n, init_i18n, tr
@@ -52,7 +53,7 @@ from .record_dialog import RecordDialog, RecordTasksDialog
 from .screenshot_dialogs import ContinuousDialog, ThumbnailDialog
 from .settings_dialog import SettingsDialog
 from .widget_utils import (
-    app_pixmap, auto_retranslate, mark_dynamic, paint_round_slider_handle,
+    app_icon, app_pixmap, auto_retranslate, mark_dynamic, paint_round_slider_handle,
     set_window_icon, translate_standard_buttons,
 )
 
@@ -336,6 +337,22 @@ class MainWindow(QMainWindow):
         self._fs_bottom_visible = False
         self._fs_top_h = 0
         self._fs_bottom_h = 0
+        # v1.1.0：系统托盘图标。启动即显示（任务栏右侧隐藏区），
+        # 关闭时按设置选择「最小化到托盘」或「退出」。
+        self._tray = QSystemTrayIcon(self)
+        self._tray.setIcon(app_icon())
+        self._tray.setToolTip(tr("应用名称"))
+        self._tray_menu = QMenu()
+        self._tray_show_action = QAction(tr("显示主窗口"), self)
+        self._tray_show_action.triggered.connect(self._restore_from_tray)
+        self._tray_quit_action = QAction(tr("退出程序"), self)
+        self._tray_quit_action.triggered.connect(self._quit_from_tray)
+        self._tray_menu.addAction(self._tray_show_action)
+        self._tray_menu.addSeparator()
+        self._tray_menu.addAction(self._tray_quit_action)
+        self._tray.setContextMenu(self._tray_menu)
+        self._tray.activated.connect(self._on_tray_activated)
+        self._tray.show()
         self._scrubbing_active = False
         self.speed_actions: dict[float, QAction] = {}
         # 无边框窗口：按视频分辨率比例锁定缩放。打开视频前不锁定，自由缩放。
@@ -605,6 +622,7 @@ class MainWindow(QMainWindow):
         self.progress.sliderReleased.connect(self._on_scrub_finished)
 
         self.playlist_panel.playRequested.connect(self._play_path)
+        self.playlist_panel.playChannelRequested.connect(self._play_channel)
         # 播放列表「添加文件」：有片子播放时只入列、不打断；空闲时自动播放第一个。
         self.playlist_panel.filesAdded.connect(lambda paths: self._open_paths(paths, play=None))
         self.playlist_panel.propertiesRequested.connect(self._show_properties_for)
@@ -633,6 +651,7 @@ class MainWindow(QMainWindow):
         # 只是把它置 False（看似关不掉），要再点一次才重新显示。
         self.dock.visibilityChanged.connect(self._on_dock_visibility)
 
+        self.i18n.languageChanged.connect(self._on_language_changed_tray)
         self.i18n.languageChanged.connect(lambda _: self.apply_appearance())
         self.metrics.scaleChanged.connect(lambda _: self.apply_appearance())
 
@@ -869,9 +888,50 @@ class MainWindow(QMainWindow):
             self._update_status(tr("已添加字幕"))
         # 没有打开视频时直接忽略字幕拖拽：不打开媒体、不新开窗口。
 
+    def _open_m3u_files(self, paths: list[str], play: bool = True) -> None:
+        """打开 m3u/m3u8：把频道加入普通播放列表并显示该列表。
+
+        play=True（打开/拖放/文件关联）时打开播放列表并播放首个频道；
+        play=False（仅加入列表）只加入播放列表，不切换面板也不播放。
+        IPTV 面板与已保存频道不受影响。
+        """
+        # 每次打开 m3u/m3u8 都是一次新的列表：先清空旧播放列表，
+        # 再载入本次选择的文件（多选时合并为一个新列表）。
+        self.playlist_panel.clear()
+        all_channels: list[Channel] = []
+        imported, skipped = 0, 0
+        for path in paths:
+            result = parse_m3u(path)
+            all_channels.extend(result.channels)
+            imported += len(result.channels)
+            skipped += len(result.skipped)
+        self.playlist_panel.add_channels(all_channels)
+        self.playlist = self.playlist_panel.paths
+        if play:
+            self._set_playlist_visible(True)
+            self.dock_contents.setCurrentIndex(0)  # 普通播放列表
+            if all_channels:
+                self._play_channel(all_channels[0])
+        self._update_status(
+            f"{tr('成功')}: {imported} {tr('条')}, {tr('跳过')}: {skipped} {tr('条')}"
+        )
+
     def _open_paths(self, paths: list[str], play: bool | None = True) -> None:
         if not paths:
             return
+        # v1.1.0：打开 m3u/m3u8 文件时，把文件里的全部频道加入普通播放列表，
+        # 打开播放列表并播放第一个频道；IPTV 面板不受影响。
+        # 不再把 m3u 当作单个媒体路径交给 mpv（那样只能看第一个频道）。
+        playlist_files = [
+            p for p in paths
+            if os.path.splitext(p)[1].lower() in (".m3u", ".m3u8") and os.path.isfile(p)
+        ]
+        if playlist_files:
+            self._open_m3u_files(playlist_files, play=play is not False)
+            remaining = [p for p in paths if p not in playlist_files]
+            if not remaining:
+                return
+            paths = remaining
         had_media = bool(getattr(self, "_current_path", ""))
         # 播放目标始终是用户实际打开的第一个文件，与列表展示顺序无关
         target = paths[0]
@@ -948,6 +1008,7 @@ class MainWindow(QMainWindow):
         self.player_widget.set_has_media(True)
         self.control.set_has_media(True)
         self.player.open(channel.url, live=True)
+        self.playlist_panel.highlight(channel.url)
         self.control.set_live(True)
         self.osd.set_info(self.player.state, channel.name, {})
         self.info_cache.probe_with_player(channel.url, self.player, live=True)
@@ -2300,7 +2361,77 @@ class MainWindow(QMainWindow):
             self.osd.refresh_geometry()
             self.osd.raise_()
 
+    # ---------- 系统托盘（v1.1.0） ----------
+    def _on_language_changed_tray(self, _language: str = "") -> None:
+        """语言切换后同步托盘菜单与提示文案。"""
+        if not hasattr(self, "_tray"):
+            return
+        self._tray.setToolTip(tr("应用名称"))
+        self._tray_show_action.setText(tr("显示主窗口"))
+        self._tray_quit_action.setText(tr("退出程序"))
+
+    def _on_tray_activated(self, reason) -> None:
+        """双击托盘图标恢复窗口（单击只弹菜单，不做动作）。"""
+        if reason in (QSystemTrayIcon.ActivationReason.DoubleClick,
+                      QSystemTrayIcon.ActivationReason.Trigger):
+            self._restore_from_tray()
+
+    def _restore_from_tray(self) -> None:
+        """从托盘恢复：显示并置顶一次，确保任务栏图标回来。"""
+        self.show()
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _quit_app(self) -> None:
+        """结束 Qt 事件循环；单独拆出便于测试与避免重复调用。"""
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
+
+    def _finalize_exit(self) -> None:
+        """真正退出前的统一清理：收起托盘、保存进度、停录制/播放器。"""
+        if getattr(self, "_exit_finalized", False):
+            return
+        self._exit_finalized = True
+        if hasattr(self, "_tray"):
+            self._tray.hide()
+        self._save_playback_position()
+        self.recorder.shutdown()
+        self.player.shutdown()
+        self._quit_app()
+
+    def _quit_from_tray(self) -> None:
+        """托盘菜单「退出」：绕过最小化配置，真正结束进程。"""
+        self._force_quit = True
+        # 隐藏窗口下 close() 未必产生 closeEvent，因此 close 后检查标记；
+        # 若 closeEvent 已执行（含取消录制确认），_force_quit 会被清掉或已最终化。
+        self.close()
+        if getattr(self, "_force_quit", False):
+            self._finalize_exit()
+
     def closeEvent(self, event) -> None:  # noqa: N802
+        # v1.1.0：点窗口关闭按钮/X 时按配置决定行为。托盘菜单退出用
+        # _force_quit 标记绕过，保证用户总能真正退出。
+        if (not getattr(self, "_force_quit", False)
+                and self.settings.close_action == "minimize"
+                and self._tray.isVisible()):
+            # 有录制任务时仍先询问，避免用户以为退出实则后台继续录。
+            active = [task for task in self.recorder.tasks
+                      if task.status == TaskStatus.RECORDING.value]
+            if active:
+                answer = QMessageBox.question(
+                    self, tr("提示"),
+                    f"{len(active)} {tr('录制中')}，最小化到托盘后录制仍会继续。",
+                )
+                if answer == QMessageBox.StandardButton.Cancel:
+                    self._force_quit = False
+                    event.ignore()
+                    return
+            self.hide()
+            self._update_status(tr("托盘提示"))
+            event.ignore()
+            return
         active = [task for task in self.recorder.tasks if task.status == TaskStatus.RECORDING.value]
         if active:
             answer = QMessageBox.question(
@@ -2309,9 +2440,8 @@ class MainWindow(QMainWindow):
                 f"{tr('是')} = 停止并保存；{tr('否')} = 保持当前任务（进程退出后视为中断）",
             )
             if answer == QMessageBox.StandardButton.Cancel:
+                self._force_quit = False
                 event.ignore()
                 return
-        self._save_playback_position()
-        self.recorder.shutdown()
-        self.player.shutdown()
+        self._finalize_exit()
         event.accept()
