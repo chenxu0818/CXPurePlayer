@@ -322,6 +322,13 @@ class MainWindow(QMainWindow):
         self._position_timer.setInterval(5000)
         self._position_timer.timeout.connect(self._save_playback_position)
         self._position_timer.start()
+        # v1.1.3：进度条兜底刷新。mpv 的 time-pos observe 回调在部分 1080i/隔行
+        # TS 文件软解重初始化时可能短暂停报，导致进度条看似停滞。定时从 state
+        # 主动同步一次，保证进度条始终跟随实际播放位置（正常回调时是重复赋值，无副作用）。
+        self._progress_fallback_timer = QTimer(self)
+        self._progress_fallback_timer.setInterval(500)
+        self._progress_fallback_timer.timeout.connect(self._sync_progress_from_state)
+        self._progress_fallback_timer.start()
         self._last_media_info: Optional[MediaInfo] = None
         # 命令行/文件关联传入的待播文件：mpv 内核延迟到事件循环首轮初始化，
         # 故先入队，等 readyChanged(True) 后再真正打开，避免竞态导致有标题无画面。
@@ -999,6 +1006,7 @@ class MainWindow(QMainWindow):
         self.info_cache.probe_with_player(path, self.player)
         self.control.set_live(False)
         self.title_bar.set_media_name(os.path.basename(path))
+        self._update_tray_tooltip()
 
     def _play_channel(self, channel: Channel) -> None:
         if not channel.enabled:
@@ -1016,6 +1024,7 @@ class MainWindow(QMainWindow):
         self.osd.set_info(self.player.state, channel.name, {})
         self.info_cache.probe_with_player(channel.url, self.player, live=True)
         self.title_bar.set_media_name(f"{tr('直播')} · {channel.name}")
+        self._update_tray_tooltip()
 
     def _has_media(self) -> bool:
         """是否已打开媒体（视频/音频/直播）。控制栏禁用之外，菜单/快捷键也据此拦截空操作。"""
@@ -1037,6 +1046,7 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.progress.blockSignals(False)
+        self._update_tray_tooltip()
         self._update_status(tr("停止"))
 
     def _rewind(self) -> None:
@@ -1052,25 +1062,35 @@ class MainWindow(QMainWindow):
     def _toggle_mute(self) -> None:
         self.player.set_mute(not self.player.state.muted)
 
+    def _apply_progress(self, pos: float, duration: float) -> None:
+        """把播放位置/时长写入进度条；直播或未播放时锁在起点。拖拽时不打断用户操作。"""
+        if self._scrubbing_active:
+            return
+        if self._live:
+            self.progress.blockSignals(True)
+            self.progress.setRange(0, 1)
+            self.progress.setValue(0)
+            self.progress.blockSignals(False)
+            return
+        # 以 0.1 秒为刻度，进度条范围与时长严格对应
+        maximum = max(1, int(round(duration * 10))) if duration > 0 else 1
+        self.progress.blockSignals(True)
+        self.progress.setRange(0, maximum)
+        self.progress.setValue(min(maximum, max(0, int(round(pos * 10)))))
+        self.progress.blockSignals(False)
+
     def _on_time(self, pos: float, duration: float) -> None:
         if pos >= 1.0:
             self._position_observed = True
         self.control.set_time(pos, duration, self._live)
-        if self._live:
-            # 直播无固定时长，进度条保持在起点
-            if not self._scrubbing_active:
-                self.progress.blockSignals(True)
-                self.progress.setRange(0, 1)
-                self.progress.setValue(0)
-                self.progress.blockSignals(False)
+        self._apply_progress(pos, duration)
+
+    def _sync_progress_from_state(self) -> None:
+        """定时兜底：从内核当前 state 同步进度条，防止 observe 回调偶发停滞。"""
+        if not self._has_media() or getattr(self, "_stopped", False):
             return
-        if not self._scrubbing_active:
-            # 以 0.1 秒为刻度，进度条范围与时长严格对应
-            maximum = max(1, int(round(duration * 10))) if duration > 0 else 1
-            self.progress.blockSignals(True)
-            self.progress.setRange(0, maximum)
-            self.progress.setValue(min(maximum, max(0, int(round(pos * 10)))))
-            self.progress.blockSignals(False)
+        state = self.player.state
+        self._apply_progress(float(state.time_pos or 0.0), float(state.duration or 0.0))
 
     def _on_scrub_started(self) -> None:
         self._scrubbing_active = True
@@ -2364,14 +2384,35 @@ class MainWindow(QMainWindow):
             self.osd.refresh_geometry()
             self.osd.raise_()
 
-    # ---------- 系统托盘（v1.1.0） ----------
+    # ---------- 系统托盘（v1.1.0 / v1.1.3） ----------
+    def _current_media_name(self) -> str:
+        """当前打开媒体的展示名：直播取频道名，本地文件取文件名，无媒体返回空。"""
+        if not self._has_media() or getattr(self, "_stopped", False):
+            return ""
+        title = ""
+        try:
+            title = self.title_bar.media_name.text() or ""
+        except Exception:
+            title = ""
+        if title:
+            return title
+        path = getattr(self, "_current_path", "") or ""
+        return os.path.basename(path) if path else ""
+
+    def _update_tray_tooltip(self) -> None:
+        """托盘悬浮提示：有打开的视频显示视频名，否则显示应用名。"""
+        if not hasattr(self, "_tray"):
+            return
+        name = self._current_media_name()
+        self._tray.setToolTip(name if name else tr("应用名称"))
+
     def _on_language_changed_tray(self, _language: str = "") -> None:
         """语言切换后同步托盘菜单与提示文案。"""
         if not hasattr(self, "_tray"):
             return
-        self._tray.setToolTip(tr("应用名称"))
         self._tray_show_action.setText(tr("显示主窗口"))
         self._tray_quit_action.setText(tr("退出程序"))
+        self._update_tray_tooltip()
 
     def _on_tray_activated(self, reason) -> None:
         """双击托盘图标恢复窗口（单击只弹菜单，不做动作）。"""
@@ -2431,6 +2472,18 @@ class MainWindow(QMainWindow):
                     self._force_quit = False
                     event.ignore()
                     return
+            # v1.1.3：最小化到托盘前，若正在播放则先暂停，避免后台继续播放声音/耗资源。
+            # 直接读 mpv 的 pause 属性：state.paused 依赖 observe 回调，个别内核版本
+            # 回调缺失时会停留在旧值，据此判断会漏暂停。
+            try:
+                mpv_paused = self.player.property("pause")
+                if mpv_paused is None:
+                    mpv_paused = bool(self.player.state.paused)
+                if self._has_media() and not bool(mpv_paused):
+                    self.player.pause(True)
+            except Exception:
+                pass
+            self._update_tray_tooltip()
             self.hide()
             self._update_status(tr("托盘提示"))
             event.ignore()
