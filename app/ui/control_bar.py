@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.i18n import source_text, tr
+from ..core.diagnostics import diag, diag_every
 from ..core.theme import palette
 from .icons import icon
 from .widget_utils import mark_dynamic, paint_round_slider_handle
@@ -113,7 +114,9 @@ class ControlBar(QWidget):
         self.volume_slider.setObjectName("volumeSlider")
         self.volume_slider.setRange(0, 100)
         self.volume_slider.setValue(100)
-        self.volume_slider.valueChanged.connect(self.volumeChanged.emit)
+        self.volume_slider.valueChanged.connect(
+            lambda v: (diag("UI.音量滑块", f"滑块变化 -> {v}"), self.volumeChanged.emit(v))
+        )
         self.volume_label = mark_dynamic(QLabel("100%"))
         self.volume_label.setObjectName("volumeValue")
         self.volume_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -128,11 +131,11 @@ class ControlBar(QWidget):
         self.play_btn = IconButton("play", tr("播放 / 暂停"))
         self.stop_btn = IconButton("stop", tr("停止"))
         self.forward_btn = IconButton("forward", tr("快进"))
-        for btn, slot in (
-            (self.rewind_btn, self.rewind), (self.play_btn, self.playPause),
-            (self.stop_btn, self.stop), (self.forward_btn, self.forward),
+        for btn, slot, label in (
+            (self.rewind_btn, self.rewind, "快退"), (self.play_btn, self.playPause, "播放/暂停"),
+            (self.stop_btn, self.stop, "停止"), (self.forward_btn, self.forward, "快进"),
         ):
-            btn.clicked.connect(slot.emit)
+            btn.clicked.connect(lambda checked=False, s=slot, l=label: (diag("UI.按钮点击", f"{l} 按钮被点击, enabled={self.play_btn.isEnabled()}"), s.emit()))
             center.addWidget(btn)
 
         self.time_label = mark_dynamic(QLabel("00:00 / 00:00"))
@@ -170,9 +173,11 @@ class ControlBar(QWidget):
     # --- 状态更新 ---
     def set_playing(self, playing: bool) -> None:
         name = "pause" if playing else "play"
+        diag_every("UI.set_playing", f"playing={playing} 目标icon={name} 当前icon={self.play_btn._icon_name}", 1.0)
         if self.play_btn._icon_name != name:
             self.play_btn._icon_name = name
             self.play_btn.refresh_icon()
+            diag("UI.set_playing", f"播放按钮 icon 已切换 -> {name}")
 
     def set_has_media(self, has_media: bool) -> None:
         """无媒体时禁用播放/快进/快退/停止，避免空操作报错。
@@ -186,6 +191,7 @@ class ControlBar(QWidget):
         self.forward_btn.setEnabled(has_media and not self._live)
 
     def set_volume(self, volume: int, muted: bool) -> None:
+        diag_every("UI.set_volume", f"volume={volume} muted={muted} 滑块={self.volume_slider.value()} 静音icon={self.mute_btn._icon_name}", 1.0)
         self._muted = muted
         self.volume_slider.blockSignals(True)
         self.volume_slider.setValue(max(0, min(100, int(volume))))
@@ -196,6 +202,7 @@ class ControlBar(QWidget):
 
     def _on_mute_clicked(self) -> None:
         self._muted = not self._muted
+        diag("UI.静音点击", f"静音按钮被点击 -> muted={self._muted}")
         self.muteToggled.emit(self._muted)
 
     def set_time(self, pos: float, duration: float, live: bool = False) -> None:

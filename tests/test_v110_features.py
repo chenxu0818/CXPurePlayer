@@ -17,8 +17,8 @@ def _app():
 
 
 def test_version_is_110():
-    assert APP_VERSION == "v1.1.3"
-    assert APP_VERSION_TAG == "v1.1.3"
+    assert APP_VERSION == "v1.1.5"
+    assert APP_VERSION_TAG == "v1.1.5"
 
 
 def test_default_close_action_is_minimize():

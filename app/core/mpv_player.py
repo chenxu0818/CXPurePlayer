@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
+import time
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QObject, Signal
 
 from .logger import log_error, log_info
+from .diagnostics import diag, diag_every
 from .models import MediaState, TrackInfo
 from .settings import ensure_bin_path, resource_root
 
@@ -59,12 +62,25 @@ class MpvPlayer(QObject):
     endReached = Signal()
     errorOccurred = Signal(str)
     readyChanged = Signal(bool)
+    # 内核实时快照（后台线程采样 -> GUI 线程）。v1.1.3 热修复：
+    # time-pos/pause/volume/mute 的 observe 回调在托盘切换/隔行 TS 重初始化后
+    # 可能停摆，导致所有 UI 状态冻结；从后台线程同步直读内核，既绕开 observe，
+    # 又不阻塞 GUI 线程（同步 get_property 放到 UI 线程曾导致所有按钮卡死）。
+    # 参数: pos, duration, paused, volume, muted
+    kernelSnapshot = Signal(float, float, bool, int, bool)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._mpv = None
         self._available = False
         self._wid: Optional[int] = None
+        self._snapshot_stop = threading.Event()
+        self._snapshot_thread: Optional[threading.Thread] = None
+        self._snapshot = None  # (pos, duration, paused, volume, muted)
+        # 缓存由后台采样线程写、GUI 线程读写（点击后立即 patch），加保护锁避免
+        # 「读-改-写」竞态读到半更新值。tuple 整体替换在 GIL 下原子，但 patch
+        # 需要基于旧值构造新 tuple，必须同一把锁保护。
+        self._snapshot_lock = threading.Lock()
         self._state = MediaState()
         self._external_audio: List[TrackInfo] = []
         self._external_sub: List[TrackInfo] = []
@@ -214,6 +230,7 @@ class MpvPlayer(QObject):
             self._mpv.observe_property("video-out-params", self._on_vo_params)
             self._mpv.register_event_callback(self._on_event)
             self._available = True
+            self._start_snapshot_thread()
             self.readyChanged.emit(True)
             log_info("libmpv 初始化成功")
             return True
@@ -273,7 +290,133 @@ class MpvPlayer(QObject):
             pass
         self._render_ctx = None
 
+    # ---------- 内核实时快照（后台线程，绕开 observe 回调且不阻塞 GUI） ----------
+    def _start_snapshot_thread(self) -> None:
+        """200ms 从内核直读 time-pos/duration/pause/volume/mute 并发出信号。
+
+        独立于 python-mpv 的 observe 回调与事件线程：即使 observe 停摆或内核
+        短暂忙，采样在后台线程进行，signal 以 AutoConnection 投递到 GUI 线程，
+        不会让界面卡顿。属性读取是幂等同步调用，异常一律吞掉保证线程不退出。
+        """
+        if self._snapshot_thread is not None and self._snapshot_thread.is_alive():
+            return
+        self._snapshot_stop.clear()
+        self._diag_ticks = 0          # 采样成功轮次（诊断：线程是否存活）
+        self._diag_errors = 0         # 采样失败轮次
+
+        def worker() -> None:
+            diag("采样线程", "worker 启动")
+            # 致命异常兜底：libmpv 在托盘切换 / seek / 内核重初始化期间，
+            # 后台线程读 mpv.time_pos 等原生属性会抛 access violation。此类
+            # 异常一旦冲出循环，采样线程就永久死亡，kernelSnapshot 信号停发，
+            # 叠加 observe 回调停摆 → 托盘恢复后控件全部冻结（诊断日志多次
+            # 抓到「读属性异常」紧跟「worker 退出」）。这里用外层 while 保证：
+            # 只要未被 shutdown，线程意外退出后立即重启，绝不永久停摆。
+            while not self._snapshot_stop.is_set():
+                try:
+                    self._sample_loop()
+                except Exception as exc:
+                    if self._snapshot_stop.is_set():
+                        break
+                    self._diag_errors += 1
+                    diag("采样线程", f"采样循环异常，自动重启 #{self._diag_errors}: {exc}")
+                    time.sleep(0.2)
+            diag("采样线程", "worker 退出")
+
+        self._snapshot_thread = threading.Thread(
+            target=worker, name="MPVKernelSnapshot", daemon=True
+        )
+        self._snapshot_thread.start()
+
+    def _sample_loop(self) -> None:
+        """单轮采样循环：从内核直读状态、写缓存并发信号。
+
+        只有被 shutdown() 置位 _snapshot_stop 才正常返回；其它任何异常都向上
+        抛出，由 worker() 的外层循环捕获并重启，避免采样线程永久死亡。
+        """
+        while not self._snapshot_stop.wait(0.2):
+            mpv = self._mpv
+            if mpv is None or not self._available:
+                diag_every("采样线程", "mpv=None 或 unavailable，本轮跳过", 3.0)
+                continue
+            try:
+                pos = float(mpv.time_pos or 0.0)
+                duration = float(mpv.duration or 0.0)
+                paused = bool(mpv.pause)
+                volume = int(mpv.volume or 0)
+                muted = bool(mpv.mute)
+            except Exception as exc:
+                # 内核重初始化/seek 期间属性可能暂不可读，跳过本轮即可。
+                self._diag_errors += 1
+                diag_every("采样线程", f"读属性异常 #{self._diag_errors}: {exc}", 3.0)
+                continue
+            self._diag_ticks += 1
+            # 先写缓存（供 GUI 线程无阻塞读取），再发信号触发 UI 刷新。
+            # 加锁：与 GUI 点击后的 _patch_snapshot 互斥，避免脏读/覆盖。
+            with self._snapshot_lock:
+                self._snapshot = (pos, duration, paused, volume, muted)
+            diag_every(
+                "采样值",
+                f"ticks={self._diag_ticks} pos={pos:.2f} dur={duration:.2f} "
+                f"paused={paused} vol={volume} muted={muted}",
+                2.0,
+            )
+            try:
+                self.kernelSnapshot.emit(pos, duration, paused, volume, muted)
+            except Exception as exc:
+                diag_every("采样线程", f"emit kernelSnapshot 异常: {exc}", 3.0)
+
+    def ensure_snapshot_thread(self) -> None:
+        """确保采样线程存活（托盘恢复时调用，防止数据源永久死亡）。
+
+        诊断日志多次抓到「读属性异常 access violation → worker 退出」：后台线程
+        在托盘切换/seek 期间读 libmpv 原生属性时崩溃，kernelSnapshot 信号停发；
+        叠加 observe 回调停摆后控件彻底冻结。worker 已有自动重启，这里在托盘
+        恢复瞬间再主动兜底一次，确保数据源一定活着。
+        """
+        if self._snapshot_stop.is_set() or not self._available:
+            return
+        thread = self._snapshot_thread
+        if thread is not None and thread.is_alive():
+            return
+        diag("采样线程", "检测到线程已死亡，托盘恢复主动重启")
+        self._start_snapshot_thread()
+
+    def cached_snapshot(self):
+        """返回最近一次内核快照 (pos, duration, paused, volume, muted)。
+
+        纯内存读取、无同步 IPC，GUI 线程（兜底定时器/托盘恢复/心跳）可安全调用；
+        内核未就绪时返回 None。加锁保证 tuple 读到的是完整一致的一组值。
+        """
+        if not self._available:
+            return None
+        with self._snapshot_lock:
+            return self._snapshot
+
+    def _patch_snapshot(self, **fields) -> None:
+        """点击控制后立即把已知的新值写进缓存，消除「旧缓存回写 UI」竞态。
+
+        根因（v1.1.4 诊断日志抓到）：内核 pause/volume/mute 在点击瞬间已改变，
+        observe 回调也即时把控件切成新状态；但后台采样线程 200ms 才刷新缓存，
+        这期间 500ms 兜底定时器读到旧缓存，把控件又切回旧状态，形成图标/音量
+        反复跳动、看起来「点了没反应」。这里在控制动作成功后立即把对应字段
+        更新为新值，后续任何读缓存路径（兜底/信号/心跳/托盘恢复）都拿到新值。
+        """
+        with self._snapshot_lock:
+            snap = self._snapshot
+            if not snap:
+                return
+            pos, duration, paused, volume, muted = snap
+            self._snapshot = (
+                fields.get("pos", pos),
+                fields.get("duration", duration),
+                bool(fields.get("paused", paused)),
+                int(fields.get("volume", volume)),
+                bool(fields.get("muted", muted)),
+            )
+
     def shutdown(self) -> None:
+        self._snapshot_stop.set()
         self.free_render_context()
         if self._mpv is not None:
             try:
@@ -438,15 +581,26 @@ class MpvPlayer(QObject):
             log_error(f"[内核] mpv.play 异常: {exc}")
 
     def play_pause(self) -> None:
+        before = self.property("pause")
+        diag("内核.play_pause", f"入口 available={self._available} mpv={self._mpv is not None} before={before}")
         if self._available and self._mpv is not None:
             try:
                 self._mpv.pause = not bool(self._mpv.pause)
+                new_paused = bool(self._mpv.pause)
+                self._patch_snapshot(paused=new_paused)  # 立即消除旧缓存回写竞态
+                diag("内核.play_pause", f"设置后 pause={new_paused} 缓存已同步")
             except Exception as exc:
+                diag("内核.play_pause", f"异常: {exc}")
                 self.errorOccurred.emit(str(exc))
+        else:
+            diag("内核.play_pause", "内核未就绪，未下发")
 
     def pause(self, value: bool) -> None:
+        diag("内核.pause", f"入口 value={value} available={self._available}")
         if self._available and self._mpv is not None:
             self._mpv.pause = bool(value)
+            self._patch_snapshot(paused=bool(value))  # 立即消除旧缓存回写竞态
+            diag("内核.pause", f"设置后 pause={self._mpv.pause} 缓存已同步")
 
     def stop(self) -> None:
         if self._available and self._mpv is not None:
@@ -475,15 +629,23 @@ class MpvPlayer(QObject):
 
     def set_volume(self, volume: int) -> None:
         value = max(0, min(100, int(volume)))
+        before = self.property("volume")
+        diag("内核.set_volume", f"入口 volume={value} before={before} available={self._available}")
         self._state.volume = value
         if self._available and self._mpv is not None:
             self._mpv.volume = value
+            self._patch_snapshot(volume=value)  # 立即消除旧缓存回写竞态
+            diag("内核.set_volume", f"设置后 mpv.volume={self._mpv.volume} 缓存已同步")
         self.volumeChanged.emit(value, self._state.muted)
 
     def set_mute(self, muted: bool) -> None:
+        before = self.property("mute")
+        diag("内核.set_mute", f"入口 muted={muted} before={before} available={self._available}")
         self._state.muted = bool(muted)
         if self._available and self._mpv is not None:
             self._mpv.mute = bool(muted)
+            self._patch_snapshot(muted=bool(muted))  # 立即消除旧缓存回写竞态
+            diag("内核.set_mute", f"设置后 mpv.mute={self._mpv.mute} 缓存已同步")
         self.volumeChanged.emit(self._state.volume, self._state.muted)
 
     # ---------- 轨道 ----------

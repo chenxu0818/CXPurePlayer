@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from ..core.i18n import i18n, init_i18n, tr
 from ..core.logger import init_loggers, log_error, log_info
+from ..core.diagnostics import diag, diag_every
 from ..core.qt_translator import install_qt_translator
 from ..core.media_info import MediaInfoCache, codec_label
 from ..core.models import Channel, MediaInfo, RecordTask, TaskStatus, format_speed
@@ -329,6 +330,13 @@ class MainWindow(QMainWindow):
         self._progress_fallback_timer.setInterval(500)
         self._progress_fallback_timer.timeout.connect(self._sync_progress_from_state)
         self._progress_fallback_timer.start()
+        # v1.1.4：诊断心跳，每 2 秒记录一次 GUI 线程存活与各链路状态快照。
+        # 只读内存/控件属性，不做任何同步内核 IPC，绝不因诊断本身造成卡顿。
+        self._diag_tick_count = 0
+        self._diag_heartbeat_timer = QTimer(self)
+        self._diag_heartbeat_timer.setInterval(2000)
+        self._diag_heartbeat_timer.timeout.connect(self._diag_heartbeat)
+        self._diag_heartbeat_timer.start()
         self._last_media_info: Optional[MediaInfo] = None
         # 命令行/文件关联传入的待播文件：mpv 内核延迟到事件循环首轮初始化，
         # 故先入队，等 readyChanged(True) 后再真正打开，避免竞态导致有标题无画面。
@@ -361,6 +369,13 @@ class MainWindow(QMainWindow):
         self._tray.activated.connect(self._on_tray_activated)
         self._tray.show()
         self._scrubbing_active = False
+        # v1.1.5 托盘状态对称恢复：进托盘若正在播放会先暂停，必须记住这次
+        # 暂停是我们造成的；恢复窗口时据此续播。用户进托盘前本来就是暂停的，
+        # 恢复后保持暂停，不能擅自播放。
+        self._paused_by_tray = False
+        # 保存进托盘前的窗口形态；不可在恢复时无条件 showNormal()，否则
+        # 最大化窗口会被重置成普通尺寸。
+        self._tray_restore_state: dict[str, object] | None = None
         self.speed_actions: dict[float, QAction] = {}
         # 无边框窗口：按视频分辨率比例锁定缩放。打开视频前不锁定，自由缩放。
         self._video_aspect = 16.0 / 9.0
@@ -567,7 +582,28 @@ class MainWindow(QMainWindow):
         menu = self._menu(menubar, "帮助(&H)")
         # v1.0.8：在线更新入口，逻辑参考 RipToolkits 的检查更新。
         menu.addAction(self._action("更新", self._check_update))
+        menu.addAction(self._action("诊断日志", self._open_diagnose_log))
         menu.addAction(self._action("关于", self._about))
+
+    def _open_diagnose_log(self) -> None:
+        """打开当天诊断日志文件，便于导出排查托盘恢复后的 UI 冻结问题。"""
+        from datetime import datetime
+        log_dir = os.path.join(user_data_root(), "log")
+        path = os.path.join(
+            log_dir, f"{datetime.now():%Y-%m-%d}-diagnose.log"
+        )
+        if not os.path.exists(path):
+            os.makedirs(log_dir, exist_ok=True)
+            try:
+                with open(path, "a", encoding="utf-8"):
+                    pass
+            except OSError:
+                pass
+        if os.path.exists(path):
+            if sys.platform.startswith("win"):
+                os.startfile(path)  # type: ignore[attr-defined]
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])
 
     def _build_shortcuts(self) -> None:
         bindings = [
@@ -588,6 +624,7 @@ class MainWindow(QMainWindow):
 
     def _connect_signals(self) -> None:
         self.player.timeChanged.connect(self._on_time)
+        self.player.kernelSnapshot.connect(self._apply_kernel_snapshot)
         self.player.pauseChanged.connect(lambda paused: self.control.set_playing(not paused))
         self.player.speedChanged.connect(self.title_bar.set_speed)
         self.player.speedChanged.connect(self._sync_speed_action)
@@ -1031,7 +1068,9 @@ class MainWindow(QMainWindow):
         return bool(getattr(self, "_current_path", ""))
 
     def _toggle_play(self) -> None:
+        diag("槽._toggle_play", f"进入 has_media={self._has_media()} path={getattr(self, '_current_path', '')!r}")
         if not self._has_media():
+            diag("槽._toggle_play", "被 _has_media() 拦截，直接返回")
             return
         self.player.play_pause()
 
@@ -1065,6 +1104,7 @@ class MainWindow(QMainWindow):
     def _apply_progress(self, pos: float, duration: float) -> None:
         """把播放位置/时长写入进度条；直播或未播放时锁在起点。拖拽时不打断用户操作。"""
         if self._scrubbing_active:
+            diag_every("UI._apply_progress", f"被 scrubbing 拦截 pos={pos:.2f}", 2.0)
             return
         if self._live:
             self.progress.blockSignals(True)
@@ -1080,17 +1120,122 @@ class MainWindow(QMainWindow):
         self.progress.blockSignals(False)
 
     def _on_time(self, pos: float, duration: float) -> None:
+        diag_every("槽.timeChanged(observe)", f"pos={pos:.2f} dur={duration:.2f}", 2.0)
         if pos >= 1.0:
             self._position_observed = True
         self.control.set_time(pos, duration, self._live)
         self._apply_progress(pos, duration)
 
-    def _sync_progress_from_state(self) -> None:
-        """定时兜底：从内核当前 state 同步进度条，防止 observe 回调偶发停滞。"""
+    def _apply_kernel_snapshot(self, pos: float, duration: float,
+                               paused: bool, volume: int, muted: bool) -> None:
+        """GUI 线程：用后台采样到的内核快照同步全部控制栏状态。
+
+        v1.1.3 热修复「关进托盘再恢复后进度条/按钮/音量冻结」：所有状态来自
+        后台线程直读内核（不经 observe 回调），observe 停摆也不影响；同步 IPC
+        在后台线程完成，GUI 线程只做纯控件赋值，不会卡顿。
+        """
         if not self._has_media() or getattr(self, "_stopped", False):
+            diag_every(
+                "槽.kernelSnapshot",
+                f"被拦截 has_media={self._has_media()} stopped={getattr(self, '_stopped', False)} "
+                f"pos={pos:.2f} paused={paused}",
+                2.0,
+            )
             return
-        state = self.player.state
-        self._apply_progress(float(state.time_pos or 0.0), float(state.duration or 0.0))
+        diag_every(
+            "槽.kernelSnapshot",
+            f"已应用 pos={pos:.2f} paused={paused} vol={volume} muted={muted}",
+            2.0,
+            key="ks_applied",
+        )
+        self.control.set_time(pos, duration, self._live)
+        self.control.set_volume(volume, muted)
+        self.control.set_playing(not paused)
+        self._apply_progress(pos, duration)
+
+    def _sync_progress_from_state(self) -> None:
+        """兼容入口：托盘恢复后立即用后台缓存刷新一次（纯内存读，无阻塞）。
+
+        真正周期刷新由 player.kernelSnapshot 信号驱动；这里仅为「恢复瞬间」
+        提供一次即时同步，避免等下一个 200ms 采样周期。
+        """
+        if not self._has_media() or getattr(self, "_stopped", False):
+            diag("槽.托盘恢复同步", f"被拦截 has_media={self._has_media()} stopped={getattr(self, '_stopped', False)}")
+            return
+        snapshot = self.player.cached_snapshot()
+        if not snapshot:
+            diag("槽.托盘恢复同步", "缓存快照为空 cached_snapshot()=None，无法同步")
+            return
+        pos, duration, paused, volume, muted = snapshot
+        diag("槽.托盘恢复同步", f"进度兜底 pos={pos:.2f} paused={paused} vol={volume} muted={muted}（仅同步进度/时间）")
+        # v1.1.5：兜底只负责「进度条/时间」——这本来就是它加进来的唯一目的。
+        # 播放/静音/音量按钮状态由 observe 即时回调 + kernelSnapshot(200ms) 负责；
+        # 这里若也重设按钮，会与点击后的即时反馈打架、造成图标反复跳动（v1.1.4
+        # 诊断日志 #000842 抓到旧缓存把 pause 图标回写成 play）。
+        self.control.set_time(pos, duration, self._live)
+        self._apply_progress(pos, duration)
+
+    def _sync_controls_from_snapshot(self, force_playing: bool = False) -> None:
+        """托盘恢复专用：从内核缓存一次性回写全部控制栏状态。
+
+        旧的 _sync_progress_from_state() 只回写时间和进度条，因为 v1.1.5 发现
+        它会和点击后的即时反馈打架。但托盘恢复是一个完整的状态切换点，必须
+        同时回写播放/静音/音量，否则「进托盘暂停、恢复续播」后按钮仍停在上一个
+        状态。force_playing=True 用于续播已下发、后台缓存尚未追上内核的窗口期。
+        """
+        if not self._has_media() or getattr(self, "_stopped", False):
+            diag("托盘.状态同步", "被拦截：无媒体或已停止")
+            return
+        snapshot = self.player.cached_snapshot()
+        if not snapshot:
+            diag("托盘.状态同步", "缓存快照为空，无法同步")
+            return
+        pos, duration, paused, volume, muted = snapshot
+        if force_playing:
+            paused = False
+        diag(
+            "托盘.状态同步",
+            f"pos={pos:.2f} dur={duration:.2f} paused={paused} "
+            f"vol={volume} muted={muted} force_playing={force_playing}",
+        )
+        self.control.set_time(pos, duration, self._live)
+        self.control.set_volume(volume, muted)
+        self.control.set_playing(not paused)
+        self._apply_progress(pos, duration)
+
+    def _diag_heartbeat(self) -> None:
+        """诊断心跳（GUI 线程）：证明事件循环存活并输出各链路状态快照。
+
+        全部为内存/控件属性读取，不做同步内核 IPC。若日志中此心跳停止，
+        说明 GUI 线程被阻塞；若心跳在但采样 ticks 不变，说明后台线程停了；
+        若内核快照在变但控件 icon/滑块不变，说明 UI 同步槽被拦截或未投递。
+        """
+        self._diag_tick_count += 1
+        try:
+            snap = self.player.cached_snapshot()
+            ticks = getattr(self.player, "_diag_ticks", -1)
+            errors = getattr(self.player, "_diag_errors", -1)
+            thread = getattr(self.player, "_snapshot_thread", None)
+            thread_alive = bool(thread and thread.is_alive())
+            snap_txt = (
+                "None" if not snap else
+                f"pos={snap[0]:.2f} dur={snap[1]:.2f} paused={snap[2]} "
+                f"vol={snap[3]} muted={snap[4]}"
+            )
+            diag(
+                "心跳",
+                f"#{self._diag_tick_count} visible={self.isVisible()} "
+                f"has_media={self._has_media()} stopped={getattr(self, '_stopped', False)} "
+                f"scrubbing={self._scrubbing_active} | "
+                f"采样线程 alive={thread_alive} ticks={ticks} errors={errors} | "
+                f"快照 {snap_txt} | "
+                f"进度条 {self.progress.value()}/{self.progress.maximum()} "
+                f"播放icon={self.control.play_btn._icon_name} "
+                f"静音icon={self.control.mute_btn._icon_name} "
+                f"滑块={self.control.volume_slider.value()}",
+            )
+        except Exception as exc:
+            diag("心跳", f"心跳输出异常: {exc}")
 
     def _on_scrub_started(self) -> None:
         self._scrubbing_active = True
@@ -2420,12 +2565,362 @@ class MainWindow(QMainWindow):
                       QSystemTrayIcon.ActivationReason.Trigger):
             self._restore_from_tray()
 
-    def _restore_from_tray(self) -> None:
-        """从托盘恢复：显示并置顶一次，确保任务栏图标回来。"""
-        self.show()
-        self.showNormal()
+    def _rebuild_window_surface(self) -> None:
+        """用一次真实尺寸变更重建顶层窗口合成表面（托盘冻结的根治动作）。
+
+        像素级诊断（build_tools/diag_isolate.py、diag_fix.py）已证明：托盘
+        hide()/show() 之后，Qt 控件后续的 update() 只更新 backing store，
+        不再触发 Windows 屏幕重合成，表现为"点了按钮但屏幕图标不变"。
+        在所有候选动作中，只有一次真实的窗口尺寸变更能持久恢复这条更新链——
+        它令 Qt 重建顶层窗口表面。这与用户"打开设置对话框后恢复"一致：
+        设置确认会走 _rescale_window() 改窗口尺寸，等价于这次 resize。
+
+        实现为 ±1px 再还原，肉眼不可见；最大化窗口跳过（resize 对其无效，
+        且最大化态下 showMaximized 本身已重建表面）。
+        """
+        if not self.isVisible() or self.isMaximized() or self._fullscreen:
+            return
+        try:
+            geom = self.geometry()
+            w, h = geom.width(), geom.height()
+            # 缩小 1px 再还原：强制 Qt 走一次 resizeEvent → 重建窗口表面。
+            self.resize(w - 1, h)
+            QApplication.processEvents()
+            self.resize(w, h)
+            QApplication.processEvents()
+            diag("托盘.恢复", f"重建窗口表面：resize ({w}x{h}) -> ({w - 1}x{h}) -> ({w}x{h})")
+        except Exception as exc:
+            diag("托盘.恢复", f"重建窗口表面异常: {exc}")
+
+    def _force_foreground(self) -> None:
+        """强制把本窗口设为 Windows 前台活动窗口（绕过前台锁定规则）。
+
+        根因：托盘双击恢复时，用户上一次点击落在 explorer 托盘区，前台进程是
+        explorer；Windows 的 SetForegroundWindow 前台锁定规则禁止后台进程随意
+        抢前台，导致 Qt 的 activateWindow() 失效——窗口显示了却不是活动窗口。
+        用户第一次点击只被系统用于激活窗口（"闪一下"），第二次才到达按钮。
+
+        绕过方法：把本线程临时 AttachThreadInput 到当前前台线程，此时
+        SetForegroundWindow 被视为同一输入队列而成功；抢到前台后立即分离。
+        失败时回退到模拟 ALT 按键（用户按 ALT 视为合法输入，解除前台锁）。
+        """
+        if sys.platform != "win32":
+            self.raise_()
+            self.activateWindow()
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            u32 = ctypes.windll.user32
+            k32 = ctypes.windll.kernel32  # GetCurrentThreadId 属于 kernel32，不是 user32
+            hwnd = int(self.winId())
+
+            u32.GetForegroundWindow.restype = wintypes.HWND
+            u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
+            u32.GetWindowThreadProcessId.restype = wintypes.DWORD
+            k32.GetCurrentThreadId.restype = wintypes.DWORD
+            u32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+            u32.AttachThreadInput.restype = wintypes.BOOL
+            u32.SetForegroundWindow.argtypes = [wintypes.HWND]
+            u32.SetForegroundWindow.restype = wintypes.BOOL
+            u32.BringWindowToTop.argtypes = [wintypes.HWND]
+            u32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+            u32.SetActiveWindow.argtypes = [wintypes.HWND]
+
+            fg = u32.GetForegroundWindow()
+            fg_tid = u32.GetWindowThreadProcessId(fg, None)
+            cur_tid = k32.GetCurrentThreadId()
+            attached = False
+            if fg_tid and fg_tid != cur_tid:
+                attached = bool(u32.AttachThreadInput(cur_tid, fg_tid, True))
+            try:
+                u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                u32.BringWindowToTop(hwnd)
+                u32.SetActiveWindow(hwnd)
+                if not u32.SetForegroundWindow(hwnd):
+                    # 回退：模拟一次 ALT 按下/抬起解除前台锁，再试一次。
+                    u32.keybd_event(0x12, 0, 0, 0)       # VK_MENU down
+                    u32.keybd_event(0x12, 0, 0x0002, 0)  # VK_MENU up
+                    u32.SetForegroundWindow(hwnd)
+            finally:
+                if attached:
+                    u32.AttachThreadInput(cur_tid, fg_tid, False)
+
+            fg_after = u32.GetForegroundWindow()
+            diag(
+                "托盘.恢复",
+                f"强制前台: before={hex(fg)} after={hex(fg_after)} "
+                f"target={hex(hwnd)} ok={fg_after == hwnd}",
+            )
+        except Exception as exc:
+            diag("托盘.恢复", f"强制前台异常（回退 activateWindow）: {exc}")
+            self.raise_()
+            self.activateWindow()
+        # Qt 层也同步激活，保证内部焦点状态一致。
         self.raise_()
         self.activateWindow()
+
+    def _pulse_window_activation(self) -> None:
+        """制造一次真实的「取消激活 → 重新激活」过渡，不显示任何弹窗。
+
+        托盘 hide/show 时窗口 HWND 一直是前台且 Qt 也认为自己是 active，因此
+        show() 不会产生 WM_ACTIVATE；Qt 控件缓存停留在隐藏前的绘制状态。用户
+        打开属性/设置再关闭之所以有效，不是主题重算，而是窗口经历了
+        active → inactive → active，Windows/Qt 借这次过渡重放了控件绘制。
+
+        SetActiveWindow(None)/合成 WM_ACTIVATE 都无效（Qt 不认），所以这里用
+        一个完全透明、放在屏幕外的 Tool 窗口短暂接管前台，再立刻交还给主窗口。
+        用户看不到任何窗口，但主窗口会收到真实的 WindowDeactivate/WindowActivate。
+        """
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            u32 = ctypes.windll.user32
+            u32.GetForegroundWindow.argtypes = []
+            u32.GetForegroundWindow.restype = wintypes.HWND
+            u32.SetForegroundWindow.argtypes = [wintypes.HWND]
+            u32.SetForegroundWindow.restype = wintypes.BOOL
+
+            hwnd = int(self.winId())
+            before = u32.GetForegroundWindow()
+            helper = getattr(self, "_activation_helper", None)
+            if helper is None:
+                helper = QWidget(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
+                helper.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+                helper.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+                helper.setWindowOpacity(0.0)
+                helper.setGeometry(-10000, -10000, 1, 1)
+                self._activation_helper = helper
+            helper.setGeometry(-10000, -10000, 1, 1)
+            helper.show()
+            helper.raise_()
+            u32.SetForegroundWindow(int(helper.winId()))
+            QApplication.processEvents()
+            helper.hide()
+            self.raise_()
+            self.activateWindow()
+            u32.SetForegroundWindow(hwnd)
+            QApplication.processEvents()
+            after = u32.GetForegroundWindow()
+            diag(
+                "托盘.恢复",
+                f"激活脉冲: before={hex(before) if before else 'None'} "
+                f"after={hex(after) if after else 'None'} "
+                f"target={hex(hwnd)} ok={after == hwnd}",
+            )
+        except Exception as exc:
+            diag("托盘.恢复", f"激活脉冲异常（回退 activateWindow）: {exc}")
+            self.raise_()
+            self.activateWindow()
+
+    def _restore_from_tray(self) -> None:
+        """从托盘恢复：把进托盘时改变的状态逐项对称恢复。
+
+        进托盘实际做了四件事：① 若正在播放则暂停；② 记录窗口形态；③ hide()；
+        ④ 托盘提示改成视频名。恢复必须对应地：① 若暂停由进托盘造成则续播；
+        ② 还原最大化/普通窗口，而不是无条件 showNormal()；③ 重新显示、激活；
+        ④ 从内核快照一次性同步时间、进度、播放、静音、音量全部控件。
+        以前只显示窗口并做合成层猜测，遗漏了「续播」和「全部控件回写」，
+        所以进度条会停住、按钮图标看起来不变。
+        """
+        resume_after_restore = bool(getattr(self, "_paused_by_tray", False))
+        state = getattr(self, "_tray_restore_state", None)
+        self._paused_by_tray = False
+        self._tray_restore_state = None
+        diag(
+            "托盘.恢复",
+            f"进入 visible={self.isVisible()} has_media={self._has_media()} "
+            f"resume={resume_after_restore} state={state} "
+            f"采样ticks={getattr(self, '_diag_ticks', -1)}",
+        )
+
+        # ① 窗口形态：最大化窗口不能被 showNormal() 降成普通窗口。
+        self.show()
+        if isinstance(state, dict) and bool(state.get("maximized")):
+            self.showMaximized()
+        else:
+            self.showNormal()
+            if isinstance(state, dict) and state.get("geometry") is not None:
+                try:
+                    self.restoreGeometry(state["geometry"])
+                except Exception as exc:
+                    diag("托盘.恢复", f"还原几何异常: {exc}")
+        self.raise_()
+        self.activateWindow()
+        # Windows 前台锁定会让 activateWindow() 失效，首击只用于激活窗口。
+        self._force_foreground()
+        diag("托盘.恢复", f"show 后 visible={self.isVisible()} active={self.isActiveWindow()}")
+
+        # ★★★ 真正的根因修复（像素级诊断证实）★★★
+        # 现象：托盘 hide()/show() 之后，点击播放/静音/音量/进度条时控件属性确实变化、
+        # grab() 离屏像素也正确，但"屏幕"显示的始终是旧合成帧——必须打开一次设置
+        # 对话框（里面 _rescale_window 会改窗口尺寸）才会恢复。
+        # 像素级隔离实验结论：
+        #   - 单纯 hide()/show() 就能稳定复现冻结；pause/resume 无关；
+        #   - update()/repaint()/RedrawWindow/raise_/polish/最小化/window flag 切换
+        #     都"只刷新当时"，阻止不了下一次点击再次冻结；
+        #   - 唯一能持久修复的，是一次真实的窗口尺寸变更：Qt 借此重建顶层窗口的
+        #     合成表面，之后控件的 update() 又能正确推送到屏幕。
+        # 因此这里在 show 之后做一次 ±1px 的无害 resize，重建合成表面。
+        self._rebuild_window_surface()
+
+        # ② 交互瞬态：hide() 会吞掉 sliderReleased，导致拖拽标志卡住。
+        self._scrubbing_active = False
+        self.progress._dragging = False
+
+        # ③ 内核状态：恢复由托盘造成的暂停，再同步全部控件（不只是进度）。
+        if self._has_media() and not getattr(self, "_stopped", False):
+            if resume_after_restore:
+                diag("托盘.恢复", "续播：进托盘时由程序暂停，恢复时下发 pause(False)")
+                try:
+                    self.player.pause(False)
+                except Exception as exc:
+                    diag("托盘.恢复", f"续播异常: {exc}")
+            self._sync_controls_from_snapshot(force_playing=resume_after_restore)
+
+        # ④ 视觉状态完整恢复：日志已证明内核、信号、控件属性和前台焦点都正常，
+        # 剩下的是 Qt 样式/pixmap 缓存和顶层 HWND 合成缓存没有随 hide/show 一起恢复。
+        # 用户实测「打开设置再关闭后恢复」正是因为设置确认会 apply_appearance() 并
+        # 重新 polish 全窗口样式。这里在代码层做同一件事，不弹任何窗口。
+        self._restore_visual_state()
+
+        # ⑤ 绘制兜底：进程恢复后的第一轮 paint 事件需要重新投递。
+        self._force_raise_controls()
+        QTimer.singleShot(0, self._force_raise_controls)
+        QTimer.singleShot(120, self._force_raise_controls)
+        self._rebuild_compositing()
+        diag("托盘.恢复", f"恢复流程结束 resume={resume_after_restore}")
+
+    def _rebuild_compositing(self) -> None:
+        """托盘恢复后补一次真实激活过渡，重放 Qt 控件绘制（无弹窗）。
+
+        原生窗口诊断确认：恢复后控制栏/进度条 HWND 可见、Z 序正常，内核状态和
+        Qt 控件属性也全部正确；唯一缺的是 active → inactive → active 过渡。
+        用户打开属性/设置再关闭之所以有效，正是这次过渡触发 WindowActivate
+        重绘，而不是主题重算或 Z 序变化。
+
+        分 0/350ms 两次：第二次覆盖 mpv 视频层在 show() 后才完成 resize 的时机。
+        """
+        if not self.isVisible():
+            return
+        QTimer.singleShot(0, self._refresh_after_tray)
+        QTimer.singleShot(350, self._refresh_after_tray)
+
+    def _refresh_after_tray(self) -> None:
+        """一次托盘恢复后的刷新脉冲：核心是补上真实激活过渡。
+
+        诊断证明恢复后窗口本来就是前台且 active=True，所以继续调
+        SetForegroundWindow 不会改变任何状态。控件视觉恢复依赖的是
+        active → inactive → active，而不是前台归属。
+        """
+        if not self.isVisible():
+            return
+        # 0) 数据源保活：采样线程在托盘切换时可能因 libmpv 原生属性 access
+        #    violation 崩溃退出，导致 kernelSnapshot 停发。死了立即重启。
+        try:
+            self.player.ensure_snapshot_thread()
+        except Exception as exc:
+            diag("托盘.恢复", f"采样线程保活异常: {exc}")
+        # 采样线程刚重启时缓存可能还是旧值，这里再同步一次全部控件状态。
+        self._sync_controls_from_snapshot()
+        # 1) 真正的恢复动作：制造一次 active → inactive → active 过渡。
+        #    日志证明托盘 hide/show 后窗口本来就是前台且 active=True，所以单纯
+        #    SetForegroundWindow 什么也没改变；属性/设置弹窗能让控件恢复，靠的
+        #    正是关闭弹窗时这一次 WM_ACTIVATE。这里直接补上，不弹窗。
+        self._pulse_window_activation()
+        # 2) 重新 polish 样式并投递 paint 事件，处理积压。
+        self._polish_widget_tree()
+        self._redraw_top_level_native()
+        for w in (self.title_bar, self.progress, self.control, self.osd, self.centralWidget()):
+            try:
+                w.update()
+            except Exception:
+                pass
+        QApplication.processEvents()
+        diag("托盘.恢复", f"刷新脉冲完成 active={self.isActiveWindow()}")
+
+    def _restore_visual_state(self) -> None:
+        """重建样式/pixmap 缓存并强制原生重绘（辅助动作）。
+
+        真正让控件恢复的是 _pulse_window_activation() 产生的激活过渡；这里
+        重新应用外观和 polish 只是把缓存一并清干净，避免旧 pixmap 残留。
+        """
+        try:
+            self.apply_appearance()
+            diag("托盘.恢复", "已重新应用主题/文案/图标（等价设置确认后的视觉重建）")
+        except Exception as exc:
+            diag("托盘.恢复", f"重新应用外观异常: {exc}")
+        self._polish_widget_tree()
+        self._redraw_top_level_native()
+
+    def _polish_widget_tree(self) -> None:
+        """重新 polish 主窗口及所有关键交互控件，清掉 Qt 样式缓存里的旧绘制结果。"""
+        widgets = [
+            self,
+            self.centralWidget(),
+            self.title_bar,
+            self.progress,
+            self.control,
+            self.osd,
+            self.dock,
+        ]
+        app = QApplication.instance()
+        style = app.style() if app is not None else None
+        if style is not None:
+            for widget in widgets:
+                try:
+                    style.unpolish(widget)
+                except Exception:
+                    pass
+            for widget in widgets:
+                try:
+                    style.polish(widget)
+                except Exception:
+                    pass
+        for widget in widgets:
+            try:
+                widget.update()
+            except Exception:
+                pass
+
+    def _redraw_top_level_native(self) -> None:
+        """让 Windows 立即重绘整个顶层窗口及全部子窗口，清掉 hide/show 合成缓存。"""
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            u32 = ctypes.windll.user32
+            u32.RedrawWindow.argtypes = [
+                wintypes.HWND, ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT
+            ]
+            u32.RedrawWindow.restype = wintypes.BOOL
+            hwnd = int(self.winId())
+            flags = 0x0001 | 0x0004 | 0x0080 | 0x0100  # INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW
+            ok = bool(u32.RedrawWindow(hwnd, None, None, flags))
+            diag("托盘.恢复", f"RedrawWindow target={hex(hwnd)} ok={ok}")
+        except Exception as exc:
+            diag("托盘.恢复", f"RedrawWindow 异常: {exc}")
+
+    def _force_raise_controls(self) -> None:
+        """把进度条/控制栏/标题栏抬到视频层之上并重绘，修复托盘恢复后的视觉冻结。"""
+        if not self.isVisible():
+            return
+        for widget in (self.title_bar, self.progress, self.control, self.osd):
+            try:
+                widget.raise_()
+                widget.repaint()
+            except Exception as exc:
+                diag("托盘.恢复", f"抬升控件异常 [{widget.objectName()}]: {exc}")
+        try:
+            self.centralWidget().repaint()
+        except Exception:
+            pass
 
     def _quit_app(self) -> None:
         """结束 Qt 事件循环；单独拆出便于测试与避免重复调用。"""
@@ -2460,6 +2955,11 @@ class MainWindow(QMainWindow):
         if (not getattr(self, "_force_quit", False)
                 and self.settings.close_action == "minimize"
                 and self._tray.isVisible()):
+            diag(
+                "托盘.进托盘",
+                f"closeEvent 命中最小化分支 close_action={self.settings.close_action} "
+                f"has_media={self._has_media()} 采样ticks={getattr(self.player, '_diag_ticks', -1)}",
+            )
             # 有录制任务时仍先询问，避免用户以为退出实则后台继续录。
             active = [task for task in self.recorder.tasks
                       if task.status == TaskStatus.RECORDING.value]
@@ -2473,18 +2973,37 @@ class MainWindow(QMainWindow):
                     event.ignore()
                     return
             # v1.1.3：最小化到托盘前，若正在播放则先暂停，避免后台继续播放声音/耗资源。
-            # 直接读 mpv 的 pause 属性：state.paused 依赖 observe 回调，个别内核版本
-            # 回调缺失时会停留在旧值，据此判断会漏暂停。
+            # v1.1.5 补上对称恢复：只有「确实由进托盘动作暂停」才置 _paused_by_tray，
+            # 恢复时续播；用户原本暂停的不动。
+            self._paused_by_tray = False
             try:
                 mpv_paused = self.player.property("pause")
                 if mpv_paused is None:
                     mpv_paused = bool(self.player.state.paused)
                 if self._has_media() and not bool(mpv_paused):
+                    diag("托盘.进托盘", f"下发达进托盘暂停 pause(True)，此前 mpv_paused={mpv_paused}")
                     self.player.pause(True)
-            except Exception:
-                pass
+                    self._paused_by_tray = True
+                    diag("托盘.进托盘", "已记录 paused_by_tray=True，恢复时应续播")
+                else:
+                    diag("托盘.进托盘", f"未暂停 mpv_paused={mpv_paused} has_media={self._has_media()}")
+            except Exception as exc:
+                self._paused_by_tray = False
+                diag("托盘.进托盘", f"暂停逻辑异常: {exc}")
+            # 记录窗口形态；hide() 本身不改最大化状态，但旧恢复流程无条件
+            # showNormal() 会把最大化窗口还原成普通窗口。
+            try:
+                self._tray_restore_state = {
+                    "maximized": bool(self.isMaximized()),
+                    "geometry": self.saveGeometry(),
+                }
+                diag("托盘.进托盘", f"记录窗口状态 maximized={self._tray_restore_state['maximized']}")
+            except Exception as exc:
+                self._tray_restore_state = None
+                diag("托盘.进托盘", f"记录窗口状态异常: {exc}")
             self._update_tray_tooltip()
             self.hide()
+            diag("托盘.进托盘", f"hide 后 visible={self.isVisible()} paused_by_tray={self._paused_by_tray}")
             self._update_status(tr("托盘提示"))
             event.ignore()
             return

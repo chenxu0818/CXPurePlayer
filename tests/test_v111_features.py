@@ -26,8 +26,8 @@ def _group_item(panel, name):
 
 
 def test_version_is_111():
-    assert APP_VERSION == "v1.1.3"
-    assert APP_VERSION_TAG == "v1.1.3"
+    assert APP_VERSION == "v1.1.5"
+    assert APP_VERSION_TAG == "v1.1.5"
 
 
 def test_iptv_panel_has_no_bottom_edit_delete_buttons():

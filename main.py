@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication
 from app.core import ui_scale
 from app.core.i18n import init_i18n
 from app.core.logger import log_info
+from app.core.diagnostics import diag_header
 from app.core.qt_translator import install_qt_translator
 from app.core.settings import AppSettings
 from app.ui.widget_utils import app_icon, set_window_icon
@@ -57,6 +58,7 @@ def main() -> int:
     else:
         log_info("[启动] 命令行未发现有效媒体文件（普通启动）")
     log_info(f"{APP_DISPLAY} {APP_VERSION} 启动")
+    diag_header(APP_VERSION)
     return app.exec()
 
 
