@@ -22,7 +22,7 @@ def _make_win():
 
 
 def test_version_is_114():
-    assert APP_VERSION == APP_VERSION_TAG == "v1.1.5"
+    assert APP_VERSION == APP_VERSION_TAG == "v1.1.6"
 
 
 def test_diagnose_log_file_created_and_written():

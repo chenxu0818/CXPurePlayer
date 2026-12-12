@@ -9,6 +9,7 @@
 | libmpv (`libmpv-2.dll`) | LGPL-2.1-or-later | 使用 `zhongfly/mpv-winbuild` 的 `mpv-dev-lgpl-*` 构建（`-Dgpl=false`），内部静态链接 LGPL-3.0-or-later FFmpeg；动态链接、保持 DLL 可替换 |
 | FFmpeg（内置于 libmpv） | LGPL-3.0-or-later | 随 LGPL libmpv 静态链接；本应用不单独分发 ffmpeg.exe / ffprobe.exe |
 | python-mpv | 继承 libmpv 许可 | 绑定代码来自 `mpv-player/python-mpv` |
+| Vulkan Loader (`vulkan-1.dll`) | MIT | Khronos Group `Vulkan-Loader`；libmpv-2.dll 导入表静态依赖此 loader，干净 Windows 缺此 DLL 会导致 libmpv 加载失败（WinError 126）。随包提供 64 位 loader，仅作系统缺失时的加载兜底，视频输出自动回退 D3D11/OpenGL |
 | PyInstaller | GPLv2 + 打包例外 | 允许打包专有应用；仅修改 PyInstaller 源码时才需公开修改 |
 | pymediainfo / MediaInfo.dll | BSD-2-Clause | PyPI `pymediainfo` wheel 自带 `MediaInfo.dll`；用于属性信息与 Tab 播放信息，随包提供 `License.html` |
 

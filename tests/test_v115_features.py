@@ -36,8 +36,8 @@ def _make_win():
 
 
 def test_version_is_115():
-    assert APP_VERSION == "v1.1.5"
-    assert APP_VERSION_TAG == "v1.1.5"
+    assert APP_VERSION == "v1.1.6"
+    assert APP_VERSION_TAG == "v1.1.6"
 
 
 def test_patch_snapshot_updates_only_given_fields():

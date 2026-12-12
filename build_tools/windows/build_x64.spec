@@ -23,6 +23,23 @@ for relative, target in [
     if os.path.exists(source):
         datas.append((source, target))
 
+# v1.1.6：libmpv-2.dll 的导入表静态依赖 vulkan-1.dll。干净 Windows（如无显卡
+# 驱动的虚拟机）缺少该 loader 时，LoadLibrary 返回 126，libmpv 根本无法初始化。
+# 把 64 位 loader 与 libmpv-2.dll 同放 bin/，由 ensure_bin_path() 注入的
+# PATH / add_dll_directory 解析，使 EXE 在任何 x64 Windows 上开箱即用。
+# 优先用项目 bin/ 内的随包副本；否则回退当前系统的 System32（构建机本地打 EXE）。
+_vulkan = os.path.join(_ROOT, "bin", "vulkan-1.dll")
+if not os.path.exists(_vulkan):
+    _system32 = os.path.join(
+        os.environ.get("WINDIR", "C:\\Windows"), "System32", "vulkan-1.dll"
+    )
+    _vulkan = _system32 if os.path.exists(_system32) else None
+if _vulkan and os.path.exists(_vulkan):
+    datas.append((_vulkan, "bin"))
+    print("[build] 随包携带 vulkan-1.dll: %s" % _vulkan)
+else:
+    print("[build] 警告：未找到 vulkan-1.dll，干净系统可能无法加载 libmpv")
+
 # MediaInfo 库：pymediainfo 从自身包目录加载 MediaInfo.dll
 _pmi_dir = os.path.dirname(pymediainfo.__file__)
 for _pmi_file in ("MediaInfo.dll", "License.html"):
@@ -102,7 +119,7 @@ pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(
     pyz, a.scripts, a.binaries, a.zipfiles, a.datas, [],
-    name='CXPurePlayer-v1.1.5-win-x64',
+    name='CXPurePlayer-v1.1.6-win-x64',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

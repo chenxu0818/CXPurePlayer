@@ -21,8 +21,8 @@ NEW_I18N_KEYS = [
 
 def test_version_is_108():
     # v1.0.9 起版本号单调前移；本测试文件保留历史用例名。
-    assert APP_VERSION == "v1.1.5"
-    assert APP_VERSION_TAG == "v1.1.5"
+    assert APP_VERSION == "v1.1.6"
+    assert APP_VERSION_TAG == "v1.1.6"
 
 
 def test_new_i18n_keys_complete():
@@ -183,7 +183,8 @@ def test_menu_structure_and_properties_dialog():
 
     help_menu = top_menu("帮助(&H)")
     help_texts = [a.text() for a in help_menu.actions() if not a.isSeparator()]
-    assert help_texts == [tr("更新"), tr("关于")], help_texts
+    # v1.1.4 起帮助菜单加入「诊断日志」，历史用例期望值需同步。
+    assert help_texts == [tr("更新"), tr("诊断日志"), tr("关于")], help_texts
 
     dialog = PropertiesDialog(metrics, lambda: None, lambda: None, window)
     assert dialog.width() == metrics.s(480)
