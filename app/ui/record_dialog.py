@@ -25,7 +25,7 @@ from ..core.recorder import active_occurrence
 from ..core.settings import AppSettings, normalise_path
 from .dialog_utils import (
     centered_buttons, compact_button, get_existing_directory,
-    localized_button_width,
+    localized_button_width, lock_dialog_size,
 )
 from .widget_utils import auto_retranslate, mark_dynamic, set_window_icon, translate_standard_buttons
 
@@ -55,6 +55,8 @@ class RecordDialog(QDialog):
             self._load(task)
         elif channel is not None:
             self._select_channel(channel)
+        # v1.1.7：锁定尺寸，禁止拖拽拉伸（频率切换时 adjustSize 仍按内容重算高度）。
+        lock_dialog_size(self)
 
     # ---------- 构建 ----------
     def _build(self, channel: Channel | None) -> None:

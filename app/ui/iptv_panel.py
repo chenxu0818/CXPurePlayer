@@ -131,12 +131,62 @@ class IptvPanel(QWidget):
             menu.addAction(tr("编辑分组"), lambda: self._on_edit_group(item))
             menu.exec(self.tree.mapToGlobal(pos))
             return
+        self._channel_context_menu(channel).exec(self.tree.mapToGlobal(pos))
+
+    def _channel_context_menu(self, channel) -> QMenu:
+        """构造频道右键菜单（不 exec，便于测试直接检验动作可用态）。"""
         menu = QMenu(self)
         menu.addAction(tr("播放"), lambda: self.playChannel.emit(channel))
         menu.addAction(tr("编辑"), lambda: self.editChannel.emit(channel))
+        # v1.1.7：分组内排序。仅在同组频道之间交换位置，组首/组尾自动禁用，绝不跨分组。
+        move_up = menu.addAction(tr("上移"))
+        move_up.setEnabled(self._can_move(channel, -1))
+        move_up.triggered.connect(lambda: self._move_channel(channel, -1))
+        move_down = menu.addAction(tr("下移"))
+        move_down.setEnabled(self._can_move(channel, 1))
+        move_down.triggered.connect(lambda: self._move_channel(channel, 1))
         menu.addAction(tr("新建录制任务"), lambda: self.newTask.emit(channel))
         menu.addAction(tr("删除"), self._on_delete_channel)
-        menu.exec(self.tree.mapToGlobal(pos))
+        return menu
+
+    def _group_positions(self, channel) -> list[int]:
+        """同组频道在 _channels 中的下标（保持列表顺序，供组内排序使用）。"""
+        return [
+            index for index, item in enumerate(self._channels)
+            if item.group == channel.group
+        ]
+
+    def _can_move(self, channel, delta: int) -> bool:
+        """频道能否在分组内上移(delta=-1)/下移(delta=+1)。组首/组尾返回 False。"""
+        if channel is None:
+            return False
+        positions = self._group_positions(channel)
+        # 用 identity 定位，避免同名/同内容频道被 dataclass 值相等误判
+        current = next(
+            (pos for pos, index in enumerate(positions)
+             if self._channels[index] is channel),
+            None,
+        )
+        if current is None:
+            return False
+        target = current + delta
+        return 0 <= target < len(positions)
+
+    def _move_channel(self, channel, delta: int) -> None:
+        """在分组内交换频道与相邻同组频道的位置；不跨分组、组边界不动作。"""
+        if not self._can_move(channel, delta):
+            return
+        positions = self._group_positions(channel)
+        current = next(
+            pos for pos, index in enumerate(positions)
+            if self._channels[index] is channel
+        )
+        target = current + delta
+        left, right = positions[current], positions[target]
+        self._channels[left], self._channels[right] = (
+            self._channels[right], self._channels[left]
+        )
+        self._emit_channels()
 
     def _on_edit_group(self, item: QTreeWidgetItem) -> None:
         """重命名分组：只改分组名，组内所有频道同步更新；名称不可重复。"""

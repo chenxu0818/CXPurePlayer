@@ -22,7 +22,10 @@ from ..core.screenshot import (
     SnapshotWorker, _video_stem, build_thumbnail, continuous_snapshots,
 )
 from ..core.settings import user_data_root
-from .dialog_utils import centered_buttons, compact_button, get_existing_directory, get_save_file
+from .dialog_utils import (
+    centered_buttons, compact_button, get_existing_directory, get_save_file,
+    lock_dialog_size,
+)
 from .widget_utils import auto_retranslate, mark_dynamic, set_window_icon, translate_standard_buttons
 
 class _BaseSnapshotDialog(QDialog):
@@ -145,6 +148,7 @@ class ThumbnailDialog(_BaseSnapshotDialog):
         layout.addLayout(form)
         self._finish_ui(layout)
         self._update_total()
+        lock_dialog_size(self)
 
     def _update_total(self) -> None:
         self.total_label.setText(f"= {self.cols.value() * self.rows.value()} {tr('总帧数')}")
@@ -237,6 +241,7 @@ class ContinuousDialog(_BaseSnapshotDialog):
         form.addRow(tr("选择文件夹"), path_row)
         layout.addLayout(form)
         self._finish_ui(layout)
+        lock_dialog_size(self)
 
     def _update_interval_unit(self) -> None:
         """按时间=秒，按帧=帧，明确显示单位。"""

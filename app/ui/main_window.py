@@ -39,7 +39,7 @@ from ..version import APP_VERSION
 from .control_bar import ControlBar
 from .dialog_utils import (
     TextInputDialog, centered_buttons, compact_button, get_existing_directory,
-    get_open_files, get_save_file,
+    get_open_files, get_save_file, lock_dialog_size,
 )
 from .icons import icon
 from .iptv_panel import IptvPanel
@@ -2004,6 +2004,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(version)
         layout.addWidget(text)
         layout.addLayout(buttons)
+        lock_dialog_size(dialog)
         dialog.exec()
 
     # ---------- 窗口与快捷键 ----------

@@ -18,14 +18,43 @@ from app.ui.widget_utils import app_icon, set_window_icon
 from app.version import APP_DISPLAY, APP_VERSION
 
 
-def main() -> int:
-    ui_scale.configure_high_dpi()
-    # macOS 默认把 QMenuBar 放到屏幕顶部；必须在 QApplication 创建前声明，
-    # 否则无边框窗口内的菜单栏会被 Qt 当作原生菜单隐藏。
+class SilentApplication(QApplication):
+    """全局静音的 QApplication。
+
+    v1.1.7：Windows 系统提示音（弹窗「叮」声）的两条来源——原生对话框的
+    MB_ICON* 与 QApplication.beep()——前者由 AA_DontUseNativeDialogs 堵住，
+    本类覆盖 beep() 堵住后者。beep 是 Qt 虚函数，覆盖后 Qt 内部经虚表发起的
+    提示音请求同样会被静音，不再落到 Windows 的 MessageBeep。
+    """
+
+    def beep(self) -> None:  # noqa: D401 - 覆盖虚函数以静音，故意不做任何事
+        return None
+
+
+def configure_application_attributes() -> None:
+    """在创建 QApplication 之前设置全局 Qt 属性。
+
+    必须在 QApplication 构造前调用，否则原生对话框属性不生效。
+    """
+    # macOS 默认把 QMenuBar 放到屏幕顶部；不提前声明，无边框窗口内的
+    # 菜单栏会被 Qt 当作原生菜单隐藏。
     QCoreApplication.setAttribute(
         Qt.ApplicationAttribute.AA_DontUseNativeMenuBar, True
     )
-    app = QApplication(sys.argv)
+    # v1.1.7：Windows 上 QMessageBox 默认使用系统原生弹窗，带 MB_ICON*
+    # 标志时会触发 Windows 系统提示音。禁用原生对话框后所有 QMessageBox
+    # 改为 Qt 自绘，不再发出提示音。文件对话框此前已单独禁用原生，行为不变。
+    QCoreApplication.setAttribute(
+        Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True
+    )
+
+
+def main() -> int:
+    ui_scale.configure_high_dpi()
+    configure_application_attributes()
+    app = SilentApplication(sys.argv)
+    # 部分 Qt 内部路径直接调用实例方法而非虚表，额外覆盖实例属性兜底。
+    app.beep = lambda: None
     app.setApplicationName("CXPurePlayer")
     app.setApplicationVersion(APP_VERSION)
 

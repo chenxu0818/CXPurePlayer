@@ -13,7 +13,7 @@ from typing import Optional, Tuple
 from PySide6.QtCore import QStandardPaths, QTimer, QUrl
 from PySide6.QtWidgets import (
     QDialog, QFileDialog, QFormLayout, QHBoxLayout,
-    QLabel, QLineEdit, QPushButton, QSplitter, QVBoxLayout, QWidget,
+    QLabel, QLayout, QLineEdit, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
 from ..core.i18n import TRANSLATIONS, tr
@@ -32,6 +32,20 @@ def compact_button(button: QPushButton, metrics, width: int | None = DIALOG_BUTT
     if width is not None:
         button.setFixedWidth(metrics.s(width))
     return button
+
+
+def lock_dialog_size(dialog: QDialog) -> None:
+    """锁定对话框尺寸：以当前内容计算出的 sizeHint 作为唯一尺寸，禁止拉伸。
+
+    这些弹窗原先只调用 setMinimumWidth/Size，用户可拖拽放大。用布局的
+    SizeConstraint.SetFixedSize 而不是 setFixedSize(sizeHint)，是为了让高度
+    仍由内容自适应：多语言切换导致文字变长时，重新 activate 布局会重算尺寸，
+    不会截断内容。
+    """
+    layout = dialog.layout()
+    if layout is not None:
+        layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+        layout.activate()
 
 
 def localized_button_width(button: QPushButton, source: str, metrics, padding: int = 26) -> int:
@@ -62,8 +76,8 @@ def prepare_file_dialog(dialog: QFileDialog, metrics, width: int = 920, height: 
     dialog.setLabelText(QFileDialog.DialogLabel.LookIn, tr("查找范围"))
     dialog.setLabelText(QFileDialog.DialogLabel.FileName, tr("文件名称"))
     dialog.setLabelText(QFileDialog.DialogLabel.FileType, tr("文件类型"))
-    dialog.setMinimumSize(metrics.s(width), metrics.s(height))
-    dialog.resize(metrics.s(width), metrics.s(height))
+    # v1.1.7：固定文件对话框尺寸，禁止拖拽拉伸（内部 splitter 仍可调整侧栏宽度）。
+    dialog.setFixedSize(metrics.s(width), metrics.s(height))
     splitter = dialog.findChild(QSplitter, "splitter")
     if splitter is not None:
         sidebar_width = metrics.s(190)
@@ -198,6 +212,7 @@ class TextInputDialog(QDialog):
         self.cancel_btn.clicked.connect(self.reject)
         layout.addLayout(centered_buttons(self.ok_btn, self.cancel_btn))
         translate_standard_buttons(self)
+        lock_dialog_size(self)
 
     @classmethod
     def get_text(

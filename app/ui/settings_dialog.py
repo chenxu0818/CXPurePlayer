@@ -15,7 +15,7 @@ from ..core.i18n import LANGUAGES, tr
 from ..core.settings import default_record_dir
 from ..core.theme import THEME_CHOICES
 from ..core.ui_scale import detect_auto_scale
-from .dialog_utils import centered_buttons, compact_button, get_existing_directory
+from .dialog_utils import centered_buttons, compact_button, get_existing_directory, lock_dialog_size
 from .widget_utils import auto_retranslate, set_window_icon, translate_standard_buttons
 
 
@@ -30,6 +30,7 @@ class SettingsDialog(QDialog):
         set_window_icon(self)
         self.setMinimumWidth(metrics.s(460))
         self._build()
+        lock_dialog_size(self)
 
     def _build(self) -> None:
         m = self.metrics
