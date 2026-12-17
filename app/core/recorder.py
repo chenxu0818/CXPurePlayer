@@ -23,17 +23,22 @@ _MIN_FREE_BYTES = 200 * 1024 * 1024
 
 
 class _QualityCheckThread(QThread):
-    """后台扫描录制文件时间戳空洞，结果通过信号回主线程。"""
+    """后台扫描录制文件时间戳空洞/音轨错位/时长短缺，结果通过信号回主线程。"""
 
     result = Signal(str, object)  # task_id, QualityReport
 
-    def __init__(self, path: str, task_id: str, parent=None) -> None:
+    def __init__(
+        self, path: str, task_id: str, planned_duration: float = 0.0, parent=None
+    ) -> None:
         super().__init__(parent)
         self.path = path
         self.task_id = task_id
+        self.planned_duration = planned_duration
 
     def run(self) -> None:
-        report = record_quality.inspect_recording(self.path)
+        report = record_quality.inspect_recording(
+            self.path, planned_duration=self.planned_duration
+        )
         self.result.emit(self.task_id, report)
 
 
@@ -602,7 +607,10 @@ class Recorder(QObject):
             record_logger.info(f"任务 {task.id} 质量检查：{summary}")
             return
         task.status = TaskStatus.PARTIAL.value
-        task.error = f"{summary}；源流分片丢失，文件画面不完整"
+        # v1.1.8：用报告自身描述问题（空洞 / 音轨错位 / 时长短缺），不再写死
+        # 「源流分片丢失，文件画面不完整」——画面其实完好，真正原因是时间戳/
+        # 分片/轨道缺失，旧文案会误导用户以为画面损坏。
+        task.error = summary
         record_logger.warning(f"任务 {task.id} 标记为部分录制：{summary}")
         self._notify(task)
 
@@ -611,7 +619,13 @@ class Recorder(QObject):
         path = task.output
         if not path or not os.path.isfile(path):
             return
-        worker = _QualityCheckThread(path, task.id)
+        # 计划时长 = end_time - start_time，用于检出分片过期导致的整体短缺。
+        planned = 0.0
+        start = parse_time(task.start_time)
+        end = parse_time(task.end_time)
+        if start is not None and end is not None and end > start:
+            planned = (end - start).total_seconds()
+        worker = _QualityCheckThread(path, task.id, planned_duration=planned)
         worker.result.connect(
             lambda tid, report, t=task: self._on_quality_result(tid, report, t)
         )

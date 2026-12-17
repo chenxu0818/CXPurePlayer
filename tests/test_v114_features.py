@@ -32,7 +32,7 @@ def _make_win():
 
 def test_version_is_114():
     # 当前版本（v1.1.5 修复旧缓存回写竞态；诊断日志保留）
-    assert APP_VERSION == APP_VERSION_TAG == "v1.1.5"
+    assert APP_VERSION == APP_VERSION_TAG == "v1.1.8"
 
 
 def test_sync_reads_kernel_when_observe_frozen(monkeypatch):

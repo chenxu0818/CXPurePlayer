@@ -1,8 +1,9 @@
 """v1.1.7 回归：1) 取消弹窗拉伸；2) 取消弹窗系统提示音。
 
 拉伸：所有弹窗原先只设 setMinimumWidth/MinimumSize，用户可拖拽放大。
-      v1.1.7 统一用布局 SizeConstraint.SetFixedSize（内容自适应但不被拉伸）
-      或 setFixedSize（明确宽高的文件对话框）锁定。
+      v1.1.7 用布局 SizeConstraint.SetFixedSize 锁定；v1.1.8 发现该约束会
+      覆盖宽度下限，改用 QWidget.setFixedSize（min==max，等价禁止拉伸，且
+      保住 setMinimumWidth 声明的宽度）。测试统一验证「不可拉伸」这一功能。
 声音：全项目无 QSound/MessageBeep 等主动发声代码；声音来自 Windows 上
       QMessageBox 走原生对话框时带的系统提示音。v1.1.7 在 QApplication
       创建前设 AA_DontUseNativeDialogs，使 QMessageBox 改为 Qt 自绘、无系统音。
@@ -21,9 +22,10 @@ def _app():
     return QApplication.instance() or QApplication([])
 
 
-def _fixed_constraint():
-    from PySide6.QtWidgets import QLayout
-    return QLayout.SizeConstraint.SetFixedSize
+def _assert_not_resizable(dlg):
+    """验证弹窗四边都被钉死，用户无法拖拽拉伸。"""
+    assert dlg.minimumWidth() == dlg.maximumWidth() == dlg.width()
+    assert dlg.minimumHeight() == dlg.maximumHeight() == dlg.height()
 
 
 class _DummyPlayer:
@@ -39,14 +41,14 @@ class _DummyProvider:
 
 
 def test_version_is_117():
-    assert APP_VERSION == "v1.1.7"
-    assert APP_VERSION_TAG == "v1.1.7"
+    assert APP_VERSION == "v1.1.8"
+    assert APP_VERSION_TAG == "v1.1.8"
 
 
 # ---------- 1. 取消拉伸 ----------
 
 def test_lock_dialog_size_sets_fixed_constraint():
-    """lock_dialog_size 用布局的 SetFixedSize 锁定，保留内容自适应。"""
+    """lock_dialog_size 把尺寸钉死到内容 sizeHint，用户无法拖拽。"""
     from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel
     from app.ui.dialog_utils import lock_dialog_size
 
@@ -56,10 +58,8 @@ def test_lock_dialog_size_sets_fixed_constraint():
     layout.addWidget(QLabel("hello"))
     lock_dialog_size(d)
 
-    assert layout.sizeConstraint() == _fixed_constraint()
-    # 尺寸被锁定到 sizeHint，用户无法拖拽改变
-    assert d.minimumWidth() == d.maximumWidth()
-    assert d.minimumHeight() == d.maximumHeight()
+    # v1.1.8：改用 setFixedSize，四边 min==max，等价禁止拉伸
+    _assert_not_resizable(d)
 
 
 def test_lock_dialog_size_noop_without_layout():
@@ -89,7 +89,7 @@ def test_text_input_dialog_locked(metrics):
 
     _app()
     dlg = TextInputDialog(None, "标题", "标签", "文本", metrics)
-    assert dlg.layout().sizeConstraint() == _fixed_constraint()
+    _assert_not_resizable(dlg)
 
 
 def test_settings_dialog_locked(metrics):
@@ -98,15 +98,15 @@ def test_settings_dialog_locked(metrics):
 
     _app()
     dlg = SettingsDialog(AppSettings(), metrics)
-    assert dlg.layout().sizeConstraint() == _fixed_constraint()
+    _assert_not_resizable(dlg)
 
 
 def test_snapshot_dialogs_locked(metrics):
     from app.ui.screenshot_dialogs import ThumbnailDialog, ContinuousDialog
 
     _app()
-    assert ThumbnailDialog(metrics, _DummyPlayer()).layout().sizeConstraint() == _fixed_constraint()
-    assert ContinuousDialog(metrics, _DummyPlayer()).layout().sizeConstraint() == _fixed_constraint()
+    _assert_not_resizable(ThumbnailDialog(metrics, _DummyPlayer()))
+    _assert_not_resizable(ContinuousDialog(metrics, _DummyPlayer()))
 
 
 def test_record_dialog_locked(metrics):
@@ -115,7 +115,7 @@ def test_record_dialog_locked(metrics):
 
     _app()
     dlg = RecordDialog(AppSettings(), [], metrics)
-    assert dlg.layout().sizeConstraint() == _fixed_constraint()
+    _assert_not_resizable(dlg)
 
 
 def test_about_dialog_uses_lock():

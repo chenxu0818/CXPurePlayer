@@ -35,17 +35,34 @@ def compact_button(button: QPushButton, metrics, width: int | None = DIALOG_BUTT
 
 
 def lock_dialog_size(dialog: QDialog) -> None:
-    """锁定对话框尺寸：以当前内容计算出的 sizeHint 作为唯一尺寸，禁止拉伸。
+    """锁定对话框尺寸：不小于声明的最小宽度，按内容高度，禁止拉伸。
 
-    这些弹窗原先只调用 setMinimumWidth/Size，用户可拖拽放大。用布局的
-    SizeConstraint.SetFixedSize 而不是 setFixedSize(sizeHint)，是为了让高度
-    仍由内容自适应：多语言切换导致文字变长时，重新 activate 布局会重算尺寸，
-    不会截断内容。
+    这些弹窗原先只调用 setMinimumWidth/Size，用户可拖拽放大。v1.1.7 用布局
+    SizeConstraint.SetFixedSize 锁定，但 v1.1.8 发现该约束会把 minimumWidth
+    压成内容 sizeHint，令声明的宽度下限失效（新建录制声明 520 却只有 430 宽）。
+
+    修正：读取调用方 setMinimumWidth() 声明的下限，按内容 sizeHint 算尺寸，
+    用 QWidget.setFixedSize(max(下限, 内容宽), 内容高) 一次性钉死。它与
+    SetFixedSize 一样令 min==max、禁止拉伸，但能保住宽度下限。注意不能再用
+    布局的 SetFixedSize 约束——它在设置和每次 activate() 时都会把尺寸重新
+    压回内容 sizeHint，覆盖宽度。本项目对话框均为 exec() 新建实例，语言与
+    内容在打开前已确定，show 期间不会重算，按内容算出的高度不会截断。
     """
     layout = dialog.layout()
-    if layout is not None:
-        layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
-        layout.activate()
+    if layout is None:
+        return
+    declared_min_w = dialog.minimumWidth()
+    # 让布局算出内容的自然尺寸（此时 minimumWidth 仍是调用方声明的下限）。
+    layout.activate()
+    hint = dialog.sizeHint()
+    target_w = max(declared_min_w, hint.width())
+    # 用 QWidget.setFixedSize 一次性钉死最终尺寸。不能用布局的 SetFixedSize
+    # 约束：它会在设置/每次 activate() 时把 min/max/size 全压回内容 sizeHint，
+    # 覆盖掉声明的宽度下限（新建录制声明 520 却只有 430 的根因）。
+    # setFixedSize 同样使 min==max、禁止拖拽拉伸，语义等价且能保住下限。
+    # 高度取内容自适应值：本项目所有对话框均为 exec() 新建实例，语言与
+    # 内容在打开前已确定，show 期间不会重算，固定高度不会截断内容。
+    dialog.setFixedSize(target_w, hint.height())
 
 
 def localized_button_width(button: QPushButton, source: str, metrics, padding: int = 26) -> int:
