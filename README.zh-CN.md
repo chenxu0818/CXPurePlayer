@@ -1,4 +1,4 @@
-# CXPurePlayer v1.1.8
+# CXPurePlayer v1.1.9
 
 [English](README.md) · 简体中文
 
@@ -60,11 +60,11 @@
 
 ## 下载与安装
 
-当前版本：**v1.1.8**。提供 Windows x64 单文件 EXE；v1.0.3 的 macOS DMG 仍保留发布，但不再维护。
+当前版本：**v1.1.9**。提供 Windows x64 单文件 EXE；v1.0.3 的 macOS DMG 仍保留发布，但不再维护。
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | `CXPurePlayer-v1.1.8-win-x64.exe` | 单文件 EXE，无需安装，内置 LGPL 版 libmpv 与 Qt 运行时 |
+| Windows 10 / 11 x64 | `CXPurePlayer-v1.1.9-win-x64.exe` | 单文件 EXE，无需安装，内置 LGPL 版 libmpv 与 Qt 运行时 |
 | macOS 11+ Apple Silicon | `CXPurePlayer-v1.0.3-macos-arm64.dmg` | 仅 v1.0.3，不再维护 |
 | macOS 11+ Intel | `CXPurePlayer-v1.0.3-macos-x86_64.dmg` | 仅 v1.0.3，不再维护 |
 
@@ -200,7 +200,7 @@ Windows x64 单文件 EXE 使用 PyInstaller 构建：
 python -m PyInstaller --clean --noconfirm --distpath dist --workpath build build_tools/windows/build_x64.spec
 ```
 
-产物为 `dist/CXPurePlayer-v1.1.8-win-x64.exe`。构建脚本在 `Analysis()` 后裁剪 PySide6 hook 全量收集但项目未使用的 Qt 二进制，仅保留运行所需的 QtCore / QtGui / QtWidgets 与 qwindows、qico、qjpeg、样式插件。如需应急恢复全量打包，可在构建前设置环境变量 `CXPUREPLAYER_KEEP_QT_ALL=1`。
+产物为 `dist/CXPurePlayer-v1.1.9-win-x64.exe`。构建脚本在 `Analysis()` 后裁剪 PySide6 hook 全量收集但项目未使用的 Qt 二进制，仅保留运行所需的 QtCore / QtGui / QtWidgets 与 qwindows、qico、qjpeg、样式插件。如需应急恢复全量打包，可在构建前设置环境变量 `CXPUREPLAYER_KEEP_QT_ALL=1`。
 
 macOS 应用包需在 macOS 上构建。自 v1.0.4 起不再维护 macOS 构建；仓库中的 v1.0.3 spec 与 workflow 步骤仅作参考。
 

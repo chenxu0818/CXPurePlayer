@@ -18,10 +18,16 @@ DEFAULT_RETENTION_DAYS = 30
 
 
 class _DailyFileHandler(logging.FileHandler):
-    """按本地日期自动切换文件的处理器，文件名严格使用 yyyy-MM-dd[-record].log。"""
+    """按本地日期切换文件的处理器，文件名严格使用 yyyy-MM-dd[-record].log。
 
-    def __init__(self, suffix: str) -> None:
+    v1.1.9：可选 ``max_bytes``——单文件超过该字节数时轮转到序号文件
+    （yyyy-MM-dd-diagnose.1.log / .2.log ...）。默认 0 表示不轮转，常规/录制
+    日志行为不变。轮转只在真正写入前触发，不主动写空文件。
+    """
+
+    def __init__(self, suffix: str, max_bytes: int = 0) -> None:
         self._suffix = suffix
+        self._max_bytes = max(0, int(max_bytes or 0))
         self._day = datetime.now().date()
         filename = self._path_for(self._day)
         super().__init__(filename, encoding="utf-8", delay=False)
@@ -32,6 +38,37 @@ class _DailyFileHandler(logging.FileHandler):
     def _path_for(self, day) -> str:
         return os.path.join(_LOG_DIR, f"{day:%Y-%m-%d}{self._suffix}.log")
 
+    def _rotated_path(self, n: int) -> str:
+        """第 n 个轮转文件路径，保留 .log 结尾以便 cleanup_old_logs 清理。"""
+        stem = self.baseFilename[:-4] if self.baseFilename.lower().endswith(".log") else self.baseFilename
+        return f"{stem}.{n}.log"
+
+    def _rotate_if_needed(self) -> None:
+        """当前文件超过上限时，依次改名为 .1.log/.2.log/... 后新建空文件。"""
+        if self._max_bytes <= 0:
+            return
+        try:
+            if os.path.getsize(self.baseFilename) < self._max_bytes:
+                return
+        except OSError:
+            return
+        self.close()
+        # 把已有的 .N.log 依次后移，给最新的腾出 .1.log。
+        n = 1
+        while os.path.exists(self._rotated_path(n)):
+            n += 1
+        while n > 1:
+            try:
+                os.replace(self._rotated_path(n - 1), self._rotated_path(n))
+            except OSError:
+                pass
+            n -= 1
+        try:
+            os.replace(self.baseFilename, self._rotated_path(1))
+        except OSError:
+            pass
+        self.stream = self._open()
+
     def emit(self, record: logging.LogRecord) -> None:
         today = datetime.now().date()
         if today != self._day:
@@ -39,6 +76,8 @@ class _DailyFileHandler(logging.FileHandler):
             self._day = today
             self.baseFilename = self._path_for(today)
             self.stream = self._open()
+        else:
+            self._rotate_if_needed()
         super().emit(record)
 
 

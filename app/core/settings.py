@@ -166,6 +166,8 @@ class AppSettings:
         "record_retry_interval": 30,
         "osd_auto_hide": False,
         "log_retention_days": 30,
+        # v1.1.9：诊断日志默认关闭，需要时在设置里开启。
+        "diagnostics_enabled": False,
         "close_action": "minimize",
     }
 
@@ -385,6 +387,15 @@ class AppSettings:
         except (TypeError, ValueError):
             number = 30
         self.set("log_retention_days", min(365, max(1, number)))
+
+    @property
+    def diagnostics_enabled(self) -> bool:
+        """诊断日志开关：v1.1.9 默认关闭，避免日常运行刷出大量日志。"""
+        return bool(self.get("diagnostics_enabled", False))
+
+    @diagnostics_enabled.setter
+    def diagnostics_enabled(self, value: bool) -> None:
+        self.set("diagnostics_enabled", bool(value))
 
     @property
     def close_action(self) -> str:

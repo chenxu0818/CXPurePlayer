@@ -25,11 +25,13 @@ _KEY_WIDTH = 34  # 左对齐字段宽度
 # 顺序沿用 MediaInfo 原生报告中的出现顺序，不在此处重排。
 _FIELD_WHITELIST: dict[str, tuple[str, ...]] = {
     "General": (
-        "ID", "Complete name", "Format", "Format/Info", "File size",
+        "ID", "Complete name", "Format", "Format version", "Format/Info", "File size",
         "Duration", "Overall bit rate mode", "Overall bit rate", "Frame rate",
+        "Movie name",
         # 参考没有但重要
         "Unique ID", "Frame count", "Encoded date", "File creation date (local)",
         "File last modification date (local)", "Writing application", "Writing library",
+        "Cover", "Attachments",
     ),
     "Video": (
         "ID", "Menu ID", "Format", "Format/Info", "Format profile", "Format settings",
@@ -45,18 +47,20 @@ _FIELD_WHITELIST: dict[str, tuple[str, ...]] = {
         "Writing library", "Encoding settings",
     ),
     "Audio": (
-        "ID", "Menu ID", "Format", "Format/Info", "Format version", "Format profile",
+        "ID", "ID in the original source medium", "Menu ID", "Format", "Format/Info",
+        "Format version", "Format profile",
         "Commercial name", "Codec ID", "Duration", "Bit rate mode", "Bit rate",
         "Maximum bit rate", "Channel(s)", "Channel layout", "Sampling rate",
         "Frame rate", "Compression mode", "Delay relative to video", "Stream size",
-        "Service kind",
+        "Service kind", "Original source medium",
         # 参考没有但重要
         "Channel positions", "Language", "Title", "Default", "Forced",
     ),
     "Text": (
-        "ID", "Format", "Codec ID", "Codec ID/Info", "Duration", "Bit rate",
+        "ID", "ID in the original source medium", "Format", "Muxing mode", "Codec ID",
+        "Codec ID/Info", "Duration", "Bit rate",
         "Frame rate", "Count of elements", "Stream size", "Language",
-        "Default", "Forced",
+        "Default", "Forced", "Original source medium",
     ),
     "Menu": (
         "ID", "Menu ID", "Format", "Duration", "List",

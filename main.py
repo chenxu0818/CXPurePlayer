@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QApplication
 from app.core import ui_scale
 from app.core.i18n import init_i18n
 from app.core.logger import log_info
-from app.core.diagnostics import diag_header
+from app.core.diagnostics import diag_header, set_enabled as set_diagnostics_enabled
 from app.core.qt_translator import install_qt_translator
 from app.core.settings import AppSettings
 from app.ui.widget_utils import app_icon, set_window_icon
@@ -59,6 +59,9 @@ def main() -> int:
     app.setApplicationVersion(APP_VERSION)
 
     settings = AppSettings()
+    # v1.1.9：诊断日志默认关闭，按用户配置决定是否写入。
+    # 必须在任何 diag_* 打点（含启动末尾的 diag_header）之前应用。
+    set_diagnostics_enabled(settings.diagnostics_enabled)
     init_i18n(settings.language)
     install_qt_translator(app, settings.language)
     icon = app_icon()
