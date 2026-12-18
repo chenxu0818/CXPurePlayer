@@ -1,6 +1,6 @@
-"""v1.2.0 回归测试：
+"""清理弹窗与版本一致性回归测试（v1.2.0 引入，v1.2.1 版本断言随基线更新）：
 
-1. 版本号统一为 v1.2.0（app/version、version_info、spec、README、workflow、test 断言）。
+1. 版本号统一为当前基线（app/version、version_info、spec、README、workflow、test 断言）。
 2. 设置界面「封装格式」+「关闭配置」同一行各占 50%，标签/控件同行（不改其它字段、不拆行）。
 3. 清理模块：缓存/日志条目枚举、大小格式化、5MB 打开阈值、删除文件/目录。
 4. 清理弹窗：不可拉伸、文件行有打开目录+打开目录+清理、目录行只有打开目录+清理。
@@ -13,7 +13,7 @@ import tempfile
 
 from app.version import APP_VERSION, APP_VERSION_TAG
 
-EXPECTED = "v1.2.0"
+EXPECTED = "v1.2.1"
 
 
 def test_version_bumped():
@@ -21,13 +21,13 @@ def test_version_bumped():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(root, "build_tools", "windows", "version_info.txt"), encoding="utf-8") as f:
         vi = f.read()
-    assert "v1.2.0" in vi and "v1.1.9" not in vi
+    assert "v1.2.1" in vi and "v1.1.9" not in vi
     with open(os.path.join(root, "build_tools", "windows", "build_x64.spec"), encoding="utf-8") as f:
         spec = f.read()
-    assert "name='CXPurePlayer-v1.2.0-win-x64'" in spec
+    assert "name='CXPurePlayer-v1.2.1-win-x64'" in spec
     with open(os.path.join(root, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
         wf = f.read()
-    assert "default: 'v1.2.0'" in wf
+    assert "default: 'v1.2.1'" in wf
 
 
 def test_settings_container_and_close_same_row(app, metrics):

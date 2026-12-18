@@ -1,4 +1,4 @@
-"""v1.2.0 缓存 / 日志清理弹窗。
+"""缓存 / 日志清理弹窗（v1.2.0 引入，v1.2.1 固定高度）。
 
 设置 → 缓存清理 / 日志清理 打开的弹窗：标准表格布局（表头 + 数据行）。
 表格用 QTableWidget，四周外框 / 表头横线 / 行线 / 列线全部由 Qt 原生绘制，
@@ -7,6 +7,10 @@
 列：名称 | 大小 | [日期(仅缓存)] | 操作。操作列是图标按钮：文本文件显示
 「打开文件」，所有条目显示「打开目录」「清理」（清理为 danger 红）。
 图片 / 音视频 / 二进制文件不显示「打开文件」。弹窗禁止拉伸。
+
+v1.2.1：表格高度固定为「表头 + _FIXED_ROWS 行」的常量，与条目数无关；
+布局不再给表格 stretch。这样删除条目后表格不下移、提示行不撑高，关闭后
+重新打开（条目数已变化）弹窗高度也完全一致。条目多时表格内部滚动。
 """
 from __future__ import annotations
 
@@ -35,6 +39,10 @@ _NAME_W = 360
 _SIZE_W = 90
 _DATE_W = 150
 _OPS_W = 104
+
+# v1.2.1：表格固定显示的行数。表格高度 = 表头 + 固定行数 × 行高，恒定不随
+# 条目数变化（条目多时内部滚动、少时留白），避免删除后下移 / 重开后变矮。
+_FIXED_ROWS = 8
 
 
 class CleanupDialog(QDialog):
@@ -79,8 +87,11 @@ class CleanupDialog(QDialog):
         for col, width in enumerate(self._col_widths()):
             self.table.setColumnWidth(col, width)
         self.table.setMinimumWidth(total_w)
+        # v1.2.1：表格高度一次钉死为常量，不随条目数变化；stretch 去掉，
+        # 布局不再把「表格缩小省下的空间」转嫁给 hint，避免表格整体下移。
+        self.table.setFixedHeight(self._fixed_table_height())
 
-        layout.addWidget(self.table, 1)
+        layout.addWidget(self.table)
 
         btn_row = centered_buttons(self._close_button())
         btn_row.setContentsMargins(0, m.s(8), 0, 0)
@@ -125,6 +136,11 @@ class CleanupDialog(QDialog):
         # 列宽之和 + 外框 2px + 垂直滚动条 + 少量余量
         return sum(self._col_widths()) + self.metrics.s(20)
 
+    def _fixed_table_height(self) -> int:
+        """v1.2.1：表头 + 固定行数 × 行高 + 外框余量，与条目数无关。"""
+        m = self.metrics
+        return m.s(28) + _FIXED_ROWS * m.s(32) + m.s(2)
+
     def _rebuild(self) -> None:
         m = self.metrics
         entries = self._entries()
@@ -163,10 +179,8 @@ class CleanupDialog(QDialog):
             # 操作列：图标按钮
             self.table.setCellWidget(row, col, self._ops_widget(entry))
 
-        # 表格高度贴合内容（表头 + 各行），不留下方空白；条目多时由最大高度触发内部滚动。
-        content_h = self.table.horizontalHeader().height() + sum(
-            self.table.rowHeight(r) for r in range(self.table.rowCount()))
-        self.table.setFixedHeight(min(content_h + m.s(2), m.s(360)))
+        # v1.2.1：表格高度在 __init__ 已钉死为常量，_rebuild 不再改动，
+        # 删除条目后表格与弹窗高度保持完全一致。
 
     def _text_item(self, text: str) -> QTableWidgetItem:
         item = QTableWidgetItem(text)
