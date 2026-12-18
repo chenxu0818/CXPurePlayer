@@ -160,7 +160,17 @@ class SettingsDialog(QDialog):
             0,
         )
         self.record_format.setCurrentIndex(index)
-        form.addRow(tr("封装格式"), self.record_format)
+        # v1.2.0：封装格式 + 关闭配置同一行，各占 50%（关闭配置原在勾选框之后，现移到此处）。
+        self.close_action = QComboBox()
+        self.close_action.addItem(tr("最小化到托盘"), "minimize")
+        self.close_action.addItem(tr("退出程序"), "quit")
+        self.close_action.setProperty("item_source_0", "最小化到托盘")
+        self.close_action.setProperty("item_source_1", "退出程序")
+        close_index = 1 if self.settings.close_action == "quit" else 0
+        self.close_action.setCurrentIndex(close_index)
+        form.addRow(self._pair(
+            tr("封装格式"), self.record_format, tr("关闭配置"), self.close_action
+        ))
 
         self.retry = QSpinBox()
         self.retry.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -191,15 +201,6 @@ class SettingsDialog(QDialog):
         self.autostart.setChecked(autostart.is_enabled() if autostart.is_supported() else False)
         self.autostart.setVisible(autostart.is_supported())
         form.addRow("", self.autostart)
-
-        self.close_action = QComboBox()
-        self.close_action.addItem(tr("最小化到托盘"), "minimize")
-        self.close_action.addItem(tr("退出程序"), "quit")
-        self.close_action.setProperty("item_source_0", "最小化到托盘")
-        self.close_action.setProperty("item_source_1", "退出程序")
-        close_index = 1 if self.settings.close_action == "quit" else 0
-        self.close_action.setCurrentIndex(close_index)
-        form.addRow(tr("关闭配置"), self.close_action)
 
         # 中文界面下 form 标签列宽恰好是 4 字基准（52px），field 起点与成对组件对齐；
         # 英文标签缩短后若按最长英文（如 "Rec. dir" 46px）算列宽会变窄、起点不齐。

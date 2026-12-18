@@ -71,7 +71,8 @@ a = Analysis(
     pathex=[_ROOT],
     binaries=[],
     datas=datas,
-    hiddenimports=['mpv', 'pymediainfo', 'app.core.update_checker', 'app.ui.update_dialog'],
+    hiddenimports=['mpv', 'pymediainfo', 'app.core.update_checker', 'app.ui.update_dialog',
+                   'app.core.cleanup', 'app.ui.cleanup_dialog'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -119,7 +120,7 @@ pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(
     pyz, a.scripts, a.binaries, a.zipfiles, a.datas, [],
-    name='CXPurePlayer-v1.1.9-win-x64',
+    name='CXPurePlayer-v1.2.0-win-x64',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

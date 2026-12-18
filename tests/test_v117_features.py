@@ -41,8 +41,8 @@ class _DummyProvider:
 
 
 def test_version_is_117():
-    assert APP_VERSION == "v1.1.9"
-    assert APP_VERSION_TAG == "v1.1.9"
+    assert APP_VERSION == "v1.2.0"
+    assert APP_VERSION_TAG == "v1.2.0"
 
 
 # ---------- 1. 取消拉伸 ----------

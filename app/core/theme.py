@@ -193,6 +193,76 @@ def _indicator_icon(kind: str, color: str, size: int) -> str:
     return path
 
 
+# 描边图标（文件 / 文件夹 / 删除）：QPainter 绘制，避免依赖打包时排除的 QtSvg 插件。
+_stroke_icons: Dict[tuple, str] = {}
+
+
+def stroke_icon(kind: str, color: str, size: int) -> str:
+    """生成描边风格图标 PNG 路径（按 kind/颜色/尺寸缓存，frozen EXE 可用）。
+
+    kind: 'file' | 'folder' | 'trash'。参考 RipToolkits 的线性图标风格：
+    文件=纸张折角+文本线，文件夹=文件夹轮廓，删除=垃圾桶（danger 红色）。
+    """
+    key = (kind, color, size)
+    cached = _stroke_icons.get(key)
+    if cached and os.path.isfile(cached):
+        return cached
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPen
+
+    s = float(size)
+    image = QImage(size, size, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(color))
+    pen.setWidthF(max(1.4, s / 16.0 * 1.6))
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+
+    if kind == "file":
+        # 纸张轮廓 + 右上角折角 + 三条文本线
+        p.drawPolyline([
+            QPointF(s * 0.24, s * 0.10), QPointF(s * 0.66, s * 0.10),
+            QPointF(s * 0.82, s * 0.26), QPointF(s * 0.82, s * 0.90),
+            QPointF(s * 0.24, s * 0.90), QPointF(s * 0.24, s * 0.10),
+        ])
+        p.drawPolyline([QPointF(s * 0.66, s * 0.10), QPointF(s * 0.66, s * 0.26),
+                        QPointF(s * 0.82, s * 0.26)])
+        for fy in (0.44, 0.60, 0.76):
+            p.drawLine(QPointF(s * 0.38, s * fy), QPointF(s * 0.70, s * fy))
+    elif kind == "folder":
+        # 文件夹轮廓 + 顶部标签凸起
+        p.drawPolyline([
+            QPointF(s * 0.10, s * 0.28), QPointF(s * 0.42, s * 0.28),
+            QPointF(s * 0.50, s * 0.38), QPointF(s * 0.90, s * 0.38),
+            QPointF(s * 0.90, s * 0.82), QPointF(s * 0.10, s * 0.82),
+            QPointF(s * 0.10, s * 0.28),
+        ])
+    else:  # trash
+        # 桶盖 + 桶身 + 两条竖纹
+        p.drawLine(QPointF(s * 0.18, s * 0.28), QPointF(s * 0.82, s * 0.28))
+        p.drawLine(QPointF(s * 0.38, s * 0.28), QPointF(s * 0.38, s * 0.18),)
+        p.drawLine(QPointF(s * 0.62, s * 0.18), QPointF(s * 0.62, s * 0.28))
+        p.drawLine(QPointF(s * 0.38, s * 0.18), QPointF(s * 0.62, s * 0.18))
+        p.drawPolyline([
+            QPointF(s * 0.24, s * 0.28), QPointF(s * 0.29, s * 0.86),
+            QPointF(s * 0.71, s * 0.86), QPointF(s * 0.76, s * 0.28),
+        ])
+        p.drawLine(QPointF(s * 0.43, s * 0.42), QPointF(s * 0.45, s * 0.74))
+        p.drawLine(QPointF(s * 0.57, s * 0.42), QPointF(s * 0.55, s * 0.74))
+    p.end()
+    path = os.path.join(
+        tempfile.gettempdir(),
+        "cxp_icon_%s_%s_%d.png" % (kind, color.lstrip("#"), size),
+    )
+    image.save(path)
+    _stroke_icons[key] = path
+    return path
+
+
 # 现代互联网风格样式模板；占位符由 build_stylesheet 替换
 _CSS = """
 QWidget {{
@@ -320,6 +390,28 @@ QSlider::handle:horizontal {{
 /* 手柄由 paint_round_slider_handle 绘制为小圆点，Windows 样式忽略 border-radius。 */
 QSlider#volumeSlider {{ min-width: @volw@px; max-width: @volw@px; }}
 QLabel#volumeValue {{ min-width: @voll@px; max-width: @voll@px; color: @muted@; font-size: @fs0@px; }}
+/* 缓存/日志清理弹窗：原生 QTableWidget 表格——四周外框 + 表头横线 +
+   行横线 + 列竖线全部由 Qt 绘制，连续对齐、无阴影。直角边框，不用圆角。 */
+QTableWidget#cleanupTable {{
+    background: @panel@; border: 1px solid @border@; border-radius: 0px;
+    padding: 0px; gridline-color: @border@;
+}}
+QTableWidget#cleanupTable::item {{
+    padding: @pad0@px @pad@px; border: none; color: @text@;
+}}
+QHeaderView#cleanupHeader::section {{
+    background: @panel_alt@; color: @text_soft@;
+    border: none; border-right: 1px solid @border@; border-bottom: 1px solid @border@;
+    padding: @pad0@px @pad@px; font-weight: 600;
+}}
+/* 操作列图标按钮：方形描边，danger=红（参考 RipToolkits 删除按钮）。 */
+QPushButton#cleanupIconBtn {{
+    background: transparent; border: 1px solid transparent; border-radius: @r6@px;
+    padding: 0px; min-width: @btnsm@px; max-width: @btnsm@px;
+    min-height: @btnsm@px; max-height: @btnsm@px;
+}}
+QPushButton#cleanupIconBtn:hover {{ background: @panel_alt@; border-color: @border@; }}
+QPushButton#cleanupIconBtn[danger="true"]:hover {{ background: @panel_alt@; border-color: @danger@; }}
 QTreeWidget, QListWidget, QTableWidget {{
     background: @panel@; border: 1px solid @border@; border-radius: @r10@px;
     padding: @pad0@px;

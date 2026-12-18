@@ -20,8 +20,8 @@ from app.version import APP_VERSION, APP_VERSION_TAG
 
 # ---------- 版本 ----------
 def test_version_is_118():
-    assert APP_VERSION == "v1.1.9"
-    assert APP_VERSION_TAG == "v1.1.9"
+    assert APP_VERSION == "v1.2.0"
+    assert APP_VERSION_TAG == "v1.2.0"
 
 
 # ---------- ffmpeg 命令稳健参数 ----------

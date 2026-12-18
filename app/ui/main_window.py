@@ -578,6 +578,10 @@ class MainWindow(QMainWindow):
 
         menu = self._menu(menubar, "设置(&S)")
         menu.addAction(self._action("设置", self._show_settings, "Ctrl+,"))
+        # v1.2.0：缓存 / 日志清理（手动管理，弹窗不可拉伸）
+        menu.addSeparator()
+        menu.addAction(self._action("缓存清理", self._show_cache_cleanup))
+        menu.addAction(self._action("日志清理", self._show_log_cleanup))
 
         menu = self._menu(menubar, "帮助(&H)")
         # v1.0.8：在线更新入口，逻辑参考 RipToolkits 的检查更新。
@@ -1943,6 +1947,16 @@ class MainWindow(QMainWindow):
         dialog = SettingsDialog(self.settings, self.metrics, self)
         dialog.applied.connect(self._on_settings_applied)
         dialog.exec()
+
+    def _show_cache_cleanup(self) -> None:
+        """设置 → 缓存清理：手动查看并清理 cxp_ 残留缓存。"""
+        from .cleanup_dialog import CleanupDialog
+        CleanupDialog("cache", self.metrics, self).exec()
+
+    def _show_log_cleanup(self) -> None:
+        """设置 → 日志清理：手动查看并清理 log 目录下的日志。"""
+        from .cleanup_dialog import CleanupDialog
+        CleanupDialog("log", self.metrics, self).exec()
 
     def _on_settings_applied(self) -> None:
         """设置确认后：切换全局语言并重算缩放，同步主题、图标等全部界面。"""
