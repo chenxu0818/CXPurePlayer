@@ -39,7 +39,13 @@ jobs:
       - name: Fetch LGPL libmpv DLL
         shell: pwsh
         run: |
-          $url = 'https://github.com/zhongfly/mpv-winbuild/releases/download/2026-11-22-c2a42f414f/mpv-dev-lgpl-x86_64-20261122-git-c2a42f414f.7z'
+          $api = 'https://api.github.com/repos/zhongfly/mpv-winbuild/releases/latest'
+          $headers = @{ 'User-Agent' = 'CXPurePlayer-CI'; 'Accept' = 'application/vnd.github+json' }
+          $rel = Invoke-RestMethod -Uri $api -Headers $headers -TimeoutSec 60
+          $asset = $rel.assets | Where-Object { $_.name -like 'mpv-dev-lgpl-x86_64-*.7z' -and $_.name -notlike '*-v3-*' } | Select-Object -First 1
+          if (-not $asset) { throw 'No LGPL x86_64 dev package found in latest mpv-winbuild release' }
+          $url = $asset.browser_download_url
+          Write-Host "Fetching $($asset.name) from $($rel.tag_name)"
           Invoke-WebRequest -Uri $url -OutFile 'mpv-dev-lgpl.7z' -TimeoutSec 300
           $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
           if (!(Test-Path -LiteralPath $sevenZip)) { $sevenZip = '7z' }
