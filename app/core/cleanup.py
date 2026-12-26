@@ -1,4 +1,4 @@
-"""v1.2.0 缓存 / 日志手动清理：枚举目标、统计大小、删除、打开文件/目录。
+"""缓存 / 日志手动清理：枚举目标、统计大小、删除、打开文件/目录。
 
 只负责数据与文件操作，不涉及 UI。条目统一为 CleanupEntry：
 - name：展示名（文件名或目录名）
@@ -6,10 +6,10 @@
 - is_dir：是否为目录
 - size：字节数（目录为其下所有文件累计）
 
-缓存 = 系统临时目录下 ``cx`` 开头的残留文件/目录（当前版本 ``cxp_*`` 主题星空图、
-勾选标记 PNG，以及历史版本 ``cx_*`` 测试/临时目录；排除 CXVideoCutter 的 cxvc*/cx-video-cutter-*），
-外加 PyInstaller onefile **历史版本**残留的 ``_MEI*`` 解压目录（用目录内 bin/libmpv-2.dll
-判定为本项目、排除 CXVideoCutter 的；**只排除当前正在运行的 sys._MEIPASS 自身版本**）。
+v1.2.2：缓存统一放在 ``<TEMP>/CXPurePlayer`` 专属目录（由 cache_dir 提供），
+不再散落在 TEMP 根；同时兼容列出历史版本残留在 TEMP 根的 ``cx*`` / ``_MEI*``，
+便于在清理弹窗中一并删除。排除 CXVideoCutter 的 cxvc*/cx-video-cutter-*；
+``_MEI*`` 用目录内 bin/libmpv-2.dll 判定为本项目，且**只排除当前运行的 sys._MEIPASS**。
 日志 = ``<user_data_root>/log`` 下的 ``*.log`` 文件。
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 
+from .cache_dir import cache_root as dedicated_cache_root
 from .settings import user_data_root
 
 # 打开文件上限：超过 5 MB 不允许用记事本打开（避免卡死 / 大文本）。
@@ -43,6 +44,12 @@ class CleanupEntry:
 
 
 def cache_root() -> str:
+    """v1.2.2：本项目专属缓存目录 <TEMP>/CXPurePlayer。"""
+    return dedicated_cache_root()
+
+
+def legacy_temp_root() -> str:
+    """系统 TEMP 根，仅用于兼容列出历史版本散落的缓存残留。"""
     return tempfile.gettempdir()
 
 
@@ -66,7 +73,7 @@ def _tree_size(path: str) -> int:
     return total
 
 
-def _entries_in(directory: str, predicate) -> list[CleanupEntry]:
+def _entries_in(directory: str, predicate, seen: set | None = None) -> list[CleanupEntry]:
     result: list[CleanupEntry] = []
     if not os.path.isdir(directory):
         return result
@@ -76,6 +83,11 @@ def _entries_in(directory: str, predicate) -> list[CleanupEntry]:
         return result
     for name in names:
         path = os.path.join(directory, name)
+        key = os.path.normcase(os.path.abspath(path))
+        if seen is not None:
+            if key in seen:
+                continue
+            seen.add(key)
         try:
             # predicate 同时拿到 name 和 path：_MEI* 目录需要读目录内容才能判定归属。
             if not predicate(name, path):
@@ -135,12 +147,21 @@ def _is_cache_entry(name: str, path: str) -> bool:
 
 
 def cache_entries() -> list[CleanupEntry]:
-    """系统临时目录下的 CXPurePlayer 缓存残留：cxp_* + 历史 cx_* + 历史版本 _MEI*。
+    """CXPurePlayer 缓存：<TEMP>/CXPurePlayer 专属目录 + 历史散落 TEMP 根的残留。
 
+    v1.2.2：新缓存全部落在专属目录，不再直接写 TEMP 根；这里同时扫描历史 TEMP 根，
+    让旧版本遗留的 cxp_* / cx_* / _MEI* 也能在清理弹窗中一并清除。
     _MEI* 解压目录只纳入历史版本残留（含 libmpv 判定为本项目），当前运行版本的
     ``sys._MEIPASS`` 自身排除。只列顶层条目本身；目录只显示一条，不递归展示内部文件。
     """
-    return _entries_in(cache_root(), _is_cache_entry)
+    root = cache_root()
+    legacy = legacy_temp_root()
+    seen: set = set()
+    entries = _entries_in(root, _is_cache_entry, seen)
+    if os.path.normcase(os.path.abspath(root)) != os.path.normcase(os.path.abspath(legacy)):
+        entries += _entries_in(legacy, _is_cache_entry, seen)
+    entries.sort(key=lambda e: (_entry_mtime(e), e.name.lower()))
+    return entries
 
 
 def log_entries() -> list[CleanupEntry]:

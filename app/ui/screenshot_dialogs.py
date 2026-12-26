@@ -67,6 +67,10 @@ class _BaseSnapshotDialog(QDialog):
         self.progress.setFormat(f"{message}  {current}/{total}  %p%")
 
     def _begin(self, task) -> None:
+        # v1.2.2：暂停态必须在 GUI 线程先记录（后台线程读 mpv.pause 可能异常），
+        # 结束后由 _end() 在 GUI 线程无条件恢复播放，避免连续截图后时间冻结。
+        self._was_paused = bool(self.player.property("pause", False))
+        self.player.pause(True)
         self._cancelled = False
         self.progress.setValue(0)
         self.progress.setVisible(True)
@@ -82,6 +86,12 @@ class _BaseSnapshotDialog(QDialog):
         self.run_btn.setEnabled(True)
         self.cancel_btn.setEnabled(False)
         self._worker = None
+        # v1.2.2：在 GUI 线程确保恢复播放状态（截图前在播放则继续播放）。
+        if not getattr(self, "_was_paused", False):
+            try:
+                self.player.pause(False)
+            except Exception:
+                pass
 
     def _on_task_finished(self, ok: bool, message: str) -> None:  # pragma: no cover
         raise NotImplementedError

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import os
-import tempfile
 from typing import Dict, Optional
 
+from .cache_dir import cache_file
 from .ui_scale import ui_font_family
 
 THEMES: Dict[str, dict] = {
@@ -142,7 +142,7 @@ def _starfield_image() -> str:
         painter.setBrush(QColor(205, 222, 255, 70 + rng.bounded(120)))
         painter.drawEllipse(x, y, radius, radius)
     painter.end()
-    path = os.path.join(tempfile.gettempdir(), "cxp_starfield.png")
+    path = cache_file("cxp_starfield.png")
     image.save(path)
     _starfield_path = path
     return path
@@ -184,9 +184,8 @@ def _indicator_icon(kind: str, color: str, size: int) -> str:
             QPointF(size / 2, size / 2), radius, radius
         )
     painter.end()
-    path = os.path.join(
-        tempfile.gettempdir(),
-        "cxp_indicator_%s_%s_%d.png" % (kind, color.lstrip("#"), size),
+    path = cache_file(
+        "cxp_indicator_%s_%s_%d.png" % (kind, color.lstrip("#"), size)
     )
     image.save(path)
     _indicator_icons[key] = path
@@ -254,9 +253,8 @@ def stroke_icon(kind: str, color: str, size: int) -> str:
         p.drawLine(QPointF(s * 0.43, s * 0.42), QPointF(s * 0.45, s * 0.74))
         p.drawLine(QPointF(s * 0.57, s * 0.42), QPointF(s * 0.55, s * 0.74))
     p.end()
-    path = os.path.join(
-        tempfile.gettempdir(),
-        "cxp_icon_%s_%s_%d.png" % (kind, color.lstrip("#"), size),
+    path = cache_file(
+        "cxp_icon_%s_%s_%d.png" % (kind, color.lstrip("#"), size)
     )
     image.save(path)
     _stroke_icons[key] = path

@@ -83,7 +83,8 @@ class SeekSlider(QSlider):
                     start = float(chapter.get("start", 0) or 0)
                 except (TypeError, ValueError):
                     continue
-                if 0 < start < duration and start not in starts:
+                # v1.2.2：首章 00:00:00.000（start=0）也要画起点标记，不能过滤掉。
+                if 0 <= start < duration and start not in starts:
                     starts.append(start)
         if starts != self._chapter_starts or duration != self._chapter_duration:
             self._chapter_starts = starts
@@ -106,14 +107,25 @@ class SeekSlider(QSlider):
                 and self.maximum() > self.minimum()):
             span = groove.width() - handle.width()
             if span > 0:
-                painter.setPen(QPen(QColor(p["accent"]), 2))
+                # v1.2.2：章节刻度改用「深色底衬 + 高对比亮线」，并高出进度槽，
+                # 在已播区域（accent 渐变）和未播区域（border）都能清楚看到；
+                # 此前用 accent 色画在 accent 已播段上，重叠后几乎不可见。
                 x0 = groove.left() + handle.width() // 2
-                y = groove.center().y()
-                height = max(6, groove.height() // 2)
+                # 刻度只比进度槽上下各高 1px（合计高 2px），不再整条穿过控制栏。
+                y0, y1 = groove.top() - 1, groove.bottom() + 1
                 for start in self._chapter_starts:
                     ratio = max(0.0, min(1.0, start / self._chapter_duration))
                     x = x0 + int(round(span * ratio))
-                    painter.drawLine(x, y - height // 2, x, y + height // 2)
+                    # FlatCap：避免默认 SquareCap 让 4px 底衬两端各多延伸 2px，
+                    # 保证刻度实际高度严格等于 y0..y1（进度槽上下各 1px）。
+                    pen_bg = QPen(QColor(p["bg"]), 4)
+                    pen_bg.setCapStyle(Qt.PenCapStyle.FlatCap)
+                    painter.setPen(pen_bg)
+                    painter.drawLine(x, y0, x, y1)
+                    pen_fg = QPen(QColor(p["text_strong"]), 2)
+                    pen_fg.setCapStyle(Qt.PenCapStyle.FlatCap)
+                    painter.setPen(pen_fg)
+                    painter.drawLine(x, y0, x, y1)
         paint_round_slider_handle(self, painter, p["text_strong"], p["accent"])
         painter.end()
 
@@ -1374,7 +1386,14 @@ class MainWindow(QMainWindow):
 
     def _on_info_ready(self, info: MediaInfo) -> None:
         self._last_media_info = info
-        self.progress.set_chapters(info.chapters, info.duration)
+        # 章节刻度必须与进度条 range 使用同一时基（mpv 的 duration，单位秒）。
+        # 若信息源时长异常，退回进度条当前 range 换算，避免刻度全部挤在左端。
+        chapter_duration = float(getattr(self.player.state, "duration", 0) or 0)
+        if chapter_duration <= 0:
+            chapter_duration = float(info.duration or 0)
+        if chapter_duration <= 0 and self.progress.maximum() > 0:
+            chapter_duration = self.progress.maximum() / 10.0
+        self.progress.set_chapters(info.chapters, chapter_duration)
         videos = [s for s in info.streams if s.codec_type == "video"]
         audios = [s for s in info.streams if s.codec_type == "audio"]
         vcodec = codec_label(videos[0].codec_name) if videos else "--"

@@ -178,6 +178,19 @@ class AppSettings:
         fallback = self.DEFAULTS.get(key, default) if default is None else default
         return self._q.value(key, fallback)
 
+    @staticmethod
+    def _as_bool(value) -> bool:
+        """v1.2.2：QSettings INI 在 LF 行尾时把 false 读成字符串 'false'。
+
+        bool('false') 为 True，会导致「启用诊断日志」取消勾选后重启又变勾选。
+        显式按字符串语义解析，Qt 返回 bool/int 时也一并兼容。
+        """
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return bool(value)
+        return str(value).strip().lower() in ("1", "true", "yes", "on")
+
     def set(self, key: str, value) -> None:
         self._q.setValue(key, value)
         self._q.sync()
@@ -258,7 +271,8 @@ class AppSettings:
 
     @property
     def remember_position(self) -> bool:
-        return bool(self.get("remember_position", False))
+        """v1.2.2：与诊断日志开关统一按字符串语义解析，避免 'false' 被判 True。"""
+        return self._as_bool(self.get("remember_position", False))
 
     @remember_position.setter
     def remember_position(self, value: bool) -> None:
@@ -391,7 +405,7 @@ class AppSettings:
     @property
     def diagnostics_enabled(self) -> bool:
         """诊断日志开关：v1.1.9 默认关闭，避免日常运行刷出大量日志。"""
-        return bool(self.get("diagnostics_enabled", False))
+        return self._as_bool(self.get("diagnostics_enabled", False))
 
     @diagnostics_enabled.setter
     def diagnostics_enabled(self, value: bool) -> None:

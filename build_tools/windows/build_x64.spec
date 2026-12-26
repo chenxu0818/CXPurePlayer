@@ -120,12 +120,15 @@ pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(
     pyz, a.scripts, a.binaries, a.zipfiles, a.datas, [],
-    name='CXPurePlayer-v1.2.1-win-x64',
+    name='CXPurePlayer-v1.2.2-win-x64',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
     console=False,
+    # v1.2.2：onefile 解压目录 _MEI* 也放到 TEMP 下的本项目专属目录，
+    # 不再直接散落在系统 TEMP 根（Windows bootloader 会展开 %TEMP%）。
+    runtime_tmpdir=r"%TEMP%\CXPurePlayer",
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

@@ -110,6 +110,45 @@ def _stream(track, kind: str) -> StreamInfo:
     )
 
 
+def _ffprobe_chapters(path: str) -> list:
+    """libmpv chapter-list 为空时的章节兜底：只读取章节元数据，不解码媒体。"""
+    import json
+    import subprocess
+
+    try:
+        from .media_info import ffprobe_path, subprocess_env
+    except Exception:
+        return []
+    binary = ffprobe_path()
+    if not binary or not os.path.isfile(path):
+        return []
+    try:
+        result = subprocess.run(
+            [binary, "-v", "quiet", "-print_format", "json", "-show_chapters", path],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=15, env=subprocess_env(),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if result.returncode != 0:
+            return []
+        data = json.loads(result.stdout or "{}")
+        chapters = []
+        for index, chapter in enumerate(data.get("chapters") or []):
+            tags = chapter.get("tags") or {}
+            try:
+                start = float(chapter.get("start_time", 0) or 0)
+            except (TypeError, ValueError):
+                continue
+            chapters.append({
+                "index": int(chapter.get("id", index) or index),
+                "start": start,
+                "title": str(tags.get("title", "")),
+            })
+        return chapters
+    except Exception:
+        return []
+
+
 def parse_mediainfo(media, path: str, text_report: str = "", base: MediaInfo | None = None) -> MediaInfo:
     """把 pymediainfo 的解析结果转换成项目内 MediaInfo 数据模型。"""
     general_data = {}
@@ -118,12 +157,16 @@ def parse_mediainfo(media, path: str, text_report: str = "", base: MediaInfo | N
     video = media.video_tracks or []
     audio = media.audio_tracks or []
     subtitles = media.text_tracks or []
+    # MediaInfo 的 General duration 单位是毫秒；项目内 MediaInfo.duration 统一用秒。
+    # v1.2.2：此前直接塞毫秒（如 10355680），章节 start（秒，如 562.353）算出的
+    # 比例只有 5e-5，进度条章节刻度全部挤在最左端不到 0.1px，肉眼完全不可见。
+    duration_ms = _number(general_data.get("duration"))
     info = MediaInfo(
         path=path,
         name=os.path.basename(path),
         size=_int(general_data.get("file_size")),
         format_name=str(general_data.get("format") or ""),
-        duration=_number(general_data.get("duration")),
+        duration=duration_ms / 1000.0 if duration_ms else 0.0,
         bit_rate=str(general_data.get("bit_rate") or ""),
         created=str(general_data.get("written_date") or ""),
         raw_format=general_data,
@@ -157,6 +200,10 @@ def parse_mediainfo(media, path: str, text_report: str = "", base: MediaInfo | N
     # 章节/附件不是 MediaInfo 的强项，沿用 libmpv 已取到的结果。
     if base is not None:
         info.chapters = list(base.chapters)
+        # v1.2.2：mpv 的 chapter-list 在探测瞬间可能尚未就绪；后台补一次
+        # ffprobe -show_chapters 兜底，让进度条章节标记不会漏画。
+        if not info.chapters:
+            info.chapters = _ffprobe_chapters(path)
         info.attachments = list(base.attachments)
         if not info.duration:
             info.duration = base.duration

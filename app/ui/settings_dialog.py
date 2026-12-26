@@ -194,7 +194,7 @@ class SettingsDialog(QDialog):
         form.addRow("", self.diagnostics)
 
         self.remember = QCheckBox(tr("记住播放位置"))
-        self.remember.setChecked(bool(self.settings.get("remember_position", False)))
+        self.remember.setChecked(bool(self.settings.remember_position))
         form.addRow("", self.remember)
 
         self.autostart = QCheckBox(tr("开机自启动"))
@@ -271,7 +271,7 @@ class SettingsDialog(QDialog):
         self.settings.diagnostics_enabled = self.diagnostics.isChecked()
         # 立即生效，无需重启程序。
         set_diagnostics_enabled(self.settings.diagnostics_enabled)
-        self.settings.set("remember_position", self.remember.isChecked())
+        self.settings.remember_position = self.remember.isChecked()
         self.settings.close_action = self.close_action.currentData()
         error = autostart.set_enabled(self.autostart.isChecked()) if autostart.is_supported() else ""
         if error:

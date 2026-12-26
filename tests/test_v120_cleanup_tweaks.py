@@ -54,6 +54,7 @@ def test_cache_entries_include_legacy_cx_prefix(monkeypatch):
                 with open(p, "wb") as f:
                     f.write(b"x")
         monkeypatch.setattr(core, "cache_root", lambda: td)
+        monkeypatch.setattr(core, "legacy_temp_root", lambda: td)
         entries = cache_entries()
         names = [e.name for e in entries]
         assert "cxp_starfield.png" in names
@@ -78,6 +79,7 @@ def test_entries_sorted_by_mtime_ascending(monkeypatch):
                 f.write(b"x")
             os.utime(p, (mtime, mtime))
         monkeypatch.setattr(core, "cache_root", lambda: td)
+        monkeypatch.setattr(core, "legacy_temp_root", lambda: td)
         cache_names = [e.name for e in cache_entries()]
         assert cache_names == ["cxp_old.log", "cxp_mid.log", "cxp_new.log"], cache_names
 
@@ -116,6 +118,7 @@ def test_cache_entries_mei_include_history_exclude_current(monkeypatch):
         with open(os.path.join(td, "cxp_star.png"), "wb") as f:
             f.write(b"x")
         monkeypatch.setattr(core, "cache_root", lambda: td)
+        monkeypatch.setattr(core, "legacy_temp_root", lambda: td)
         monkeypatch.setattr(core.sys, "_MEIPASS", current_mei, raising=False)
 
         entries = cache_entries()
@@ -147,6 +150,7 @@ def test_cleanup_dialog_table_and_text_button(app, metrics, monkeypatch):
         with open(img, "wb") as f:
             f.write(b"x")
         monkeypatch.setattr(core, "cache_root", lambda: td)
+        monkeypatch.setattr(core, "legacy_temp_root", lambda: td)
         dlg = CleanupDialog("cache", metrics)
         dlg.show()
         app.processEvents()

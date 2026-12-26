@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import tempfile
 import time
 from datetime import datetime
 from typing import Callable, List, Optional, Tuple
@@ -18,6 +17,7 @@ from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
+from .cache_dir import cache_tempdir
 from .logger import log_error, log_info, log_warning
 from .ui_scale import ui_font_family
 
@@ -276,11 +276,13 @@ def build_thumbnail(
         window = min(float(total) * interval / 2.0, duration)
     positions = _frame_positions(duration, current, total, sample_range, window)
 
-    was_paused = bool(player.property("pause", True))
+    # v1.2.2：默认 False（播放中）——后台线程读 pause 失败时若默认 True，
+    # finally 会跳过恢复播放，造成「连续截图后播放时间不再变化」。
+    was_paused = bool(player.property("pause", False))
     player.pause(True)
     frames: List[Tuple[str, float]] = []
     try:
-        with tempfile.TemporaryDirectory(prefix="cxp_thumb_") as tmp:
+        with cache_tempdir("cxp_thumb_") as tmp:
             for i, target in enumerate(positions):
                 if cancelled():
                     return False, "已取消"
@@ -382,12 +384,13 @@ def continuous_snapshots(
 
     log_info(f"连续截图开始：{len(positions)} 张 -> {directory}")
 
-    was_paused = bool(player.property("pause", True))
+    # v1.2.2：默认 False（播放中），读属性失败时也要恢复播放，不能永久停在暂停。
+    was_paused = bool(player.property("pause", False))
     player.pause(True)
     ok_count, fail_count, taken = 0, 0, 0
     last_hash = ""
     try:
-        with tempfile.TemporaryDirectory(prefix="cxp_cont_") as tmp:
+        with cache_tempdir("cxp_cont_") as tmp:
             for target in positions:
                 if cancelled() or taken >= maximum:
                     break
