@@ -13,7 +13,7 @@ import tempfile
 
 from app.version import APP_VERSION, APP_VERSION_TAG
 
-EXPECTED = "v1.2.2"
+EXPECTED = "v1.2.3"
 
 
 def test_version_bumped():
@@ -21,13 +21,13 @@ def test_version_bumped():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(root, "build_tools", "windows", "version_info.txt"), encoding="utf-8") as f:
         vi = f.read()
-    assert "v1.2.2" in vi and "v1.1.9" not in vi
+    assert "v1.2.3" in vi and "v1.1.9" not in vi
     with open(os.path.join(root, "build_tools", "windows", "build_x64.spec"), encoding="utf-8") as f:
         spec = f.read()
-    assert "name='CXPurePlayer-v1.2.2-win-x64'" in spec
+    assert "name='CXPurePlayer-v1.2.3-win-x64'" in spec
     with open(os.path.join(root, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
         wf = f.read()
-    assert "default: 'v1.2.2'" in wf
+    assert "default: 'v1.2.3'" in wf
 
 
 def test_settings_container_and_close_same_row(app, metrics):

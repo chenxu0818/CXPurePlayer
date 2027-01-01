@@ -1,7 +1,8 @@
 """截图执行器：单张、源图 NxM 缩略图、连续截图。不记忆保存目录。
 
-全部截图均使用 mpv 输出的**源分辨率**画面，不做缩放或压缩；
-内部统一以 PNG（无损）落地，输出文件也保持源图像素。
+全部截图均使用 mpv 输出的**源分辨率**画面，不做缩放；
+输出格式遵循设置（png / jpg / webp / bmp），PNG 仍为无损直出，
+其余格式由 Qt 对源分辨率 PNG 转码（JPG 质量 95），像素尺寸不变。
 """
 
 from __future__ import annotations
@@ -56,6 +57,48 @@ def _with_timestamp(prefix: str) -> str:
     if _TIMESTAMP_RE.match(tail):
         return prefix
     return f"{prefix}_{_stamp()}"
+
+
+SUPPORTED_IMAGE_FORMATS = ("png", "jpg", "webp", "bmp")
+_FORMAT_ALIASES = {"jpeg": "jpg"}
+_QT_SAVE_FORMAT = {"png": "PNG", "jpg": "JPG", "webp": "WEBP", "bmp": "BMP"}
+
+
+def normalize_format(fmt: str, default: str = "png") -> str:
+    """截图输出格式归一化：jpeg -> jpg，未知格式回退 default。"""
+    value = str(fmt or "").strip().lower().lstrip(".")
+    value = _FORMAT_ALIASES.get(value, value)
+    return value if value in SUPPORTED_IMAGE_FORMATS else default
+
+
+def format_from_path(path: str) -> str:
+    """从路径扩展名解析截图格式；无法识别返回空串。"""
+    ext = os.path.splitext(path)[1].lstrip(".").lower()
+    ext = _FORMAT_ALIASES.get(ext, ext)
+    return ext if ext in SUPPORTED_IMAGE_FORMATS else ""
+
+
+def _save_image(image: QImage, path: str, fmt: str) -> bool:
+    """按指定格式保存 QImage；JPG 使用 95 质量。"""
+    fmt = normalize_format(fmt)
+    if fmt == "jpg":
+        return bool(image.save(path, _QT_SAVE_FORMAT[fmt], 95))
+    return bool(image.save(path, _QT_SAVE_FORMAT[fmt]))
+
+
+def _convert_png(png_path: str, target: str, fmt: str) -> bool:
+    """把 mpv 输出的 PNG 源图转码为目标格式（保持源分辨率）。"""
+    fmt = normalize_format(fmt)
+    if fmt == "png":
+        try:
+            shutil.copyfile(png_path, target)
+            return True
+        except OSError:
+            return False
+    image = QImage(png_path)
+    if image.isNull():
+        return False
+    return _save_image(image, target, fmt)
 
 
 def _fmt_path(directory: str, prefix: str, index: int, fmt: str) -> str:
@@ -211,36 +254,52 @@ def _capture_source_frame(player, path: str, include_subtitles: bool) -> bool:
     return False
 
 
-def _insert_timestamp(path: str) -> str:
-    """在文件名（扩展名前）加入截图时间戳，已含则不重复。"""
+def _insert_timestamp(path: str, default_ext: str = "png") -> str:
+    """在文件名（扩展名前）加入截图时间戳，已含则不重复；缺扩展名时补 default_ext。"""
     directory, base = os.path.split(path)
     stem, ext = os.path.splitext(base)
     if not _TIMESTAMP_RE.match(stem.rsplit("_", 1)[-1]):
         stem = f"{stem}_{_stamp()}"
-    candidate = os.path.join(directory, stem + (ext or ".png"))
+    ext = ext or f".{default_ext}"
+    candidate = os.path.join(directory, stem + ext)
     # 避免覆盖同名文件
     if not os.path.exists(candidate):
         return candidate
     n = 1
     while True:
-        alt = os.path.join(directory, f"{stem}_{n}{ext or '.png'}")
+        alt = os.path.join(directory, f"{stem}_{n}{ext}")
         if not os.path.exists(alt):
             return alt
         n += 1
 
 
-def single_snapshot(player, path: str, include_subtitles: bool = True) -> str:
-    """单张源图截图，成功时返回实际保存路径（含时间戳），失败返回空串。"""
+def single_snapshot(player, path: str, include_subtitles: bool = True,
+                    fmt: str = "") -> str:
+    """单张源图截图，成功时返回实际保存路径（含时间戳），失败返回空串。
+
+    输出格式优先取保存路径的扩展名（用户在保存对话框改了后缀就按后缀），
+    路径没有可识别扩展名时使用 fmt（来自设置 screenshot_format）。
+    """
     if not path:
         return ""
-    # 强制 PNG 无损、源分辨率，并在文件名中加入截图时间戳
-    path = _insert_timestamp(path)
-    root, ext = os.path.splitext(path)
-    path = root + ".png" if ext.lower() != ".png" else path
-    ok = player.screenshot(path, include_subtitles)
+    path_fmt = format_from_path(path)
+    chosen = path_fmt or normalize_format(fmt or "png")
+    if not path_fmt:
+        path = f"{path}.{chosen}"
+    path = _insert_timestamp(path, chosen)
+    if chosen == "png":
+        ok = player.screenshot(path, include_subtitles)
+    else:
+        with cache_tempdir("cxp_shot_") as tmp:
+            tmp_png = os.path.join(tmp, "frame.png")
+            if _capture_source_frame(player, tmp_png, include_subtitles):
+                ok = _convert_png(tmp_png, path, chosen)
+            else:
+                ok = False
     if ok:
         log_info(f"单张截图（源图）：{path}")
         return path
+    log_error(f"单张截图失败：{path}")
     return ""
 
 
@@ -264,10 +323,14 @@ def build_thumbnail(
         return False, "媒体时长未知，无法生成缩略图"
 
     output = _with_video_prefix(output, player)
-    # 文件名统一加截图时间戳（若用户已填则保持）
+    # 文件名统一加截图时间戳（若用户已填则保持）；格式优先取输出扩展名，其次取设置格式。
+    fmt = normalize_format(fmt)
     out_dir, out_base = os.path.split(output)
     out_stem, out_ext = os.path.splitext(out_base)
-    output = os.path.join(out_dir, _with_timestamp(out_stem) + (out_ext or ".png"))
+    out_fmt = format_from_path(out_ext) or fmt
+    if not format_from_path(out_ext):
+        out_ext = f".{out_fmt}"
+    output = os.path.join(out_dir, _with_timestamp(out_stem) + out_ext)
     # “当前时间点前后”：相邻帧间隔按视频总时长分档，长片间隔大、短片间隔小，
     # 既避免取样点挤在一起，也保证短视频仍有足够取样范围。
     window = 0.0
@@ -328,9 +391,8 @@ def build_thumbnail(
             parent = os.path.dirname(output)
             if parent:
                 os.makedirs(parent, exist_ok=True)
-            # PNG 无损输出；即便用户选了 jpg/webp 也改用 PNG，保证不压缩
-            output = os.path.splitext(output)[0] + ".png"
-            if not sheet.save(output, "PNG"):
+            # 按选定格式输出（png 无损 / jpg 质量 95 / webp / bmp）
+            if not _save_image(sheet, output, out_fmt):
                 return False, "保存缩略图失败"
             log_info(f"源图缩略图：{output}（{columns}x{rows}，{fw}x{fh}/格）")
             return True, output
@@ -360,6 +422,7 @@ def continuous_snapshots(
     返回 (成功数, 失败数)。每次操作只选择一次目录；文件名以视频名开头。
     """
     os.makedirs(directory, exist_ok=True)
+    fmt = normalize_format(fmt)
     duration = float(player.property("duration", 0) or 0)
     current = float(player.property("time-pos", 0) or 0)
     maximum = max(1, int(limit_count)) if limit_count > 0 else 9999
@@ -416,11 +479,12 @@ def continuous_snapshots(
                     progress(taken, maximum, "正在截取源图")
                     continue
                 last_hash = digest
-                final = _fmt_path(directory, prefix, taken + 1, "png")
+                final = _fmt_path(directory, prefix, taken + 1, fmt)
                 # 临时目录通常在 C: 用户目录，导出目录可能在 D:/U 盘等其它卷，
-                # os.replace 跨卷会抛 OSError，必须先复制到目标卷再重命名。
+                # os.replace 跨卷会抛 OSError，必须先复制/转码到目标卷再重命名。
                 try:
-                    shutil.copyfile(source, final + ".part")
+                    if not _convert_png(source, final + ".part", fmt):
+                        raise OSError(f"无法编码为 {fmt}")
                     os.replace(final + ".part", final)
                     ok_count += 1
                 except OSError as exc:

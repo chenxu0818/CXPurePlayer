@@ -35,3 +35,13 @@ tests/_*.mp4
 .idea/
 .DS_Store
 Thumbs.db
+
+# 本地工作目录与临时诊断产物（不入库）
+.workbuddy/
+legacy/
+settings.ini.diagbak
+build_tools/github/
+build_tools/diag_*
+build_tools/*.png
+build_tools/*.miora
+build_tools/*.txt

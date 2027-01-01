@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.2.2)'
+        description: 'Release tag (e.g. v1.2.3)'
         required: true
-        default: 'v1.2.2'
+        default: 'v1.2.3'
 
 permissions:
   contents: write
@@ -79,11 +79,21 @@ jobs:
           $size = (Get-Item -LiteralPath $exe).Length
           if ($size -lt 10000000) { throw "EXE too small: $size bytes" }
 
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $exe = "dist/$env:EXE_NAME"
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  $env:EXE_NAME" | Out-File -FilePath 'dist/SHA256SUMS.txt' -Encoding ascii
+          Write-Host "SHA256 $hash"
+
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-exe
-          path: dist/${{ env.EXE_NAME }}
+          path: |
+            dist/${{ env.EXE_NAME }}
+            dist/SHA256SUMS.txt
           if-no-files-found: error
 
   release:
@@ -105,9 +115,11 @@ jobs:
             自动构建发布：${{ env.RELEASE_TAG }}
 
             - Windows x64 单文件 EXE：内置 LGPL 版 libmpv 与 Qt 运行时
+            - SHA256SUMS.txt：安装包 SHA256 校验清单（应用内更新会强制校验）
             - 完整功能与操作说明见仓库 README.md
           overwrite_files: true
           files: |
             artifacts/windows-exe/*.exe
+            artifacts/windows-exe/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -316,7 +316,7 @@ class RecordDialog(QDialog):
         )
         self.freq_combo.setCurrentIndex(index)
         self._select_channel_for_name(task.channel)
-        self.content.setText(task.content)
+        self.content.setText(str(task.content or ""))
         # 单次时间
         try:
             self.start.setDateTime(datetime.strptime(task.start_time, "%Y-%m-%d %H:%M"))
@@ -329,15 +329,25 @@ class RecordDialog(QDialog):
         if hs and he:
             self.time_start.setTime(QTime(hs[0], hs[1]))
             self.time_end.setTime(QTime(he[0], he[1]))
-        # 星期
+        # 星期：损坏/非数字内容一律忽略，避免编辑旧任务时弹窗构造异常。
         if task.frequency == "weekly":
-            wanted = {int(x) for x in task.weekdays.split(",") if x.strip()}
+            wanted: set[int] = set()
+            for token in str(task.weekdays or "").split(","):
+                token = token.strip()
+                if not token:
+                    continue
+                try:
+                    value = int(token)
+                except ValueError:
+                    continue
+                if 0 <= value <= 6:
+                    wanted.add(value)
             for i, box in enumerate(self.weekday_boxes):
                 box.setChecked(i in wanted)
         # 自定义日期
         if task.frequency == "custom":
             dates: list[QDate] = []
-            for token in task.custom_dates.split(","):
+            for token in str(task.custom_dates or "").split(","):
                 token = token.strip()
                 if not token:
                     continue

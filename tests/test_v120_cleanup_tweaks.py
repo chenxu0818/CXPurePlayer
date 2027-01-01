@@ -34,35 +34,46 @@ def test_can_open_file_only_text_under_limit():
     assert ".log" in TEXT_EXTENSIONS and ".png" not in TEXT_EXTENSIONS
 
 
-def test_cache_entries_include_legacy_cx_prefix(monkeypatch):
-    """cx_*（当前 cxp_ 与历史 cx_v101_ 等）纳入；CXVideoCutter 的 cxvc* 全部排除。"""
-    with tempfile.TemporaryDirectory() as td:
-        # 本项目的缓存（应纳入）
+def test_cache_entries_only_scan_dedicated_dir(monkeypatch):
+    """v1.2.3：只扫描 <TEMP>/CXPurePlayer 专属目录，不再扫描系统 TEMP 根。
+
+    专属目录内的 cxp_* / cx_* 纳入；非本项目命名不纳入；TEMP 根下即使有
+    cx* 命名的其它程序临时文件也必须忽略（避免误列/误删）。
+    """
+    with tempfile.TemporaryDirectory() as dedicated, \
+            tempfile.TemporaryDirectory() as legacy_root:
         ours = ("cxp_starfield.png", "cx_v101_abcd", "cx_record_x")
-        # CXVideoCutter 的缓存（应排除）：连接符既有 - 也有 _，两种都要覆盖
-        cxvc = ("cxvc-filmstrip", "cxvc-keyframes", "cxvc_fulltest.log",
-                "cxvc_indicator_check_ffffff.png", "cxvc_preview_frame_1.jpg",
-                "cx-video-cutter-thumbs")
-        dirs = ("cx_v101_abcd", "cxvc-filmstrip", "cxvc-keyframes", "cx-video-cutter-thumbs")
-        for name in ours + cxvc + ("other.txt",):
-            p = os.path.join(td, name)
-            if name in dirs:
+        dirs = ("cx_v101_abcd",)
+        for name in ours + ("other.txt", "cxvc-filmstrip"):
+            p = os.path.join(dedicated, name)
+            if name in dirs or name == "cxvc-filmstrip":
                 os.makedirs(p)
                 with open(os.path.join(p, "child.mp4"), "wb") as f:
                     f.write(b"x")
             else:
                 with open(p, "wb") as f:
                     f.write(b"x")
-        monkeypatch.setattr(core, "cache_root", lambda: td)
-        monkeypatch.setattr(core, "legacy_temp_root", lambda: td)
+        # TEMP 根下的 cx* 文件/目录属于其它程序，清理不得列出
+        for name in ("cx_other_tool.tmp", "cx_thirdparty_dir"):
+            p = os.path.join(legacy_root, name)
+            if name.endswith("_dir"):
+                os.makedirs(p)
+            else:
+                with open(p, "wb") as f:
+                    f.write(b"x")
+        monkeypatch.setattr(core, "cache_root", lambda: dedicated)
+        # 即使 gettempdir 指向 TEMP 根（模拟系统 TEMP），也不应被扫描
+        monkeypatch.setattr(tempfile, "gettempdir", lambda: legacy_root)
+        assert not hasattr(core, "legacy_temp_root"), "TEMP 根兼容扫描接口应已移除"
         entries = cache_entries()
         names = [e.name for e in entries]
         assert "cxp_starfield.png" in names
         assert "cx_v101_abcd" in names
         assert "cx_record_x" in names
-        for name in cxvc:
-            assert name not in names, f"不应纳入 CXVideoCutter 缓存: {name}"
+        assert "cxvc-filmstrip" not in names
         assert "other.txt" not in names
+        assert "cx_other_tool.tmp" not in names
+        assert "cx_thirdparty_dir" not in names
         # 目录只作为一条出现，子文件 child.mp4 不单独列出
         assert all(e.name != "child.mp4" for e in entries)
 
@@ -79,7 +90,6 @@ def test_entries_sorted_by_mtime_ascending(monkeypatch):
                 f.write(b"x")
             os.utime(p, (mtime, mtime))
         monkeypatch.setattr(core, "cache_root", lambda: td)
-        monkeypatch.setattr(core, "legacy_temp_root", lambda: td)
         cache_names = [e.name for e in cache_entries()]
         assert cache_names == ["cxp_old.log", "cxp_mid.log", "cxp_new.log"], cache_names
 
@@ -118,7 +128,6 @@ def test_cache_entries_mei_include_history_exclude_current(monkeypatch):
         with open(os.path.join(td, "cxp_star.png"), "wb") as f:
             f.write(b"x")
         monkeypatch.setattr(core, "cache_root", lambda: td)
-        monkeypatch.setattr(core, "legacy_temp_root", lambda: td)
         monkeypatch.setattr(core.sys, "_MEIPASS", current_mei, raising=False)
 
         entries = cache_entries()
@@ -150,7 +159,6 @@ def test_cleanup_dialog_table_and_text_button(app, metrics, monkeypatch):
         with open(img, "wb") as f:
             f.write(b"x")
         monkeypatch.setattr(core, "cache_root", lambda: td)
-        monkeypatch.setattr(core, "legacy_temp_root", lambda: td)
         dlg = CleanupDialog("cache", metrics)
         dlg.show()
         app.processEvents()

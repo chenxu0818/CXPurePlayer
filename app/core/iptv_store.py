@@ -29,6 +29,7 @@ class JsonStore:
             return []
 
     def save(self, items: list) -> bool:
+        temp = ""
         try:
             directory = os.path.dirname(self.path) or "."
             os.makedirs(directory, exist_ok=True)
@@ -39,6 +40,12 @@ class JsonStore:
             return True
         except Exception as exc:
             log_error(f"写入 {self.path} 失败：{exc}")
+            if temp:
+                try:
+                    if os.path.exists(temp):
+                        os.remove(temp)
+                except OSError:
+                    pass
             return False
 
 
@@ -47,7 +54,15 @@ class ChannelStore(JsonStore):
         super().__init__("channels.json")
 
     def load_channels(self) -> List[Channel]:
-        return [Channel.from_dict(item) for item in self.load() if isinstance(item, dict)]
+        result: List[Channel] = []
+        for index, item in enumerate(self.load()):
+            if not isinstance(item, dict):
+                continue
+            try:
+                result.append(Channel.from_dict(item))
+            except Exception as exc:
+                log_error(f"跳过损坏的频道记录（第 {index + 1} 条）：{exc}")
+        return result
 
     def save_channels(self, channels: List[Channel]) -> bool:
         return self.save([item.to_dict() for item in channels])
@@ -58,7 +73,15 @@ class RecordStore(JsonStore):
         super().__init__("recordings.json")
 
     def load_tasks(self) -> List[RecordTask]:
-        return [RecordTask.from_dict(item) for item in self.load() if isinstance(item, dict)]
+        result: List[RecordTask] = []
+        for index, item in enumerate(self.load()):
+            if not isinstance(item, dict):
+                continue
+            try:
+                result.append(RecordTask.from_dict(item))
+            except Exception as exc:
+                log_error(f"跳过损坏的录制任务记录（第 {index + 1} 条）：{exc}")
+        return result
 
     def save_tasks(self, tasks: List[RecordTask]) -> bool:
         return self.save([item.to_dict() for item in tasks])

@@ -20,6 +20,7 @@ def centered_spinbox(spin: QSpinBox, metrics) -> QSpinBox:
 from ..core.i18n import tr
 from ..core.screenshot import (
     SnapshotWorker, _video_stem, build_thumbnail, continuous_snapshots,
+    normalize_format,
 )
 from ..core.settings import user_data_root
 from .dialog_utils import (
@@ -29,11 +30,13 @@ from .dialog_utils import (
 from .widget_utils import auto_retranslate, mark_dynamic, set_window_icon, translate_standard_buttons
 
 class _BaseSnapshotDialog(QDialog):
-    def __init__(self, metrics, player, parent=None) -> None:
+    def __init__(self, metrics, player, parent=None, fmt: str = "png") -> None:
         super().__init__(parent)
         self.m = metrics
         self.player = player
+        self._fmt = normalize_format(fmt)
         self._cancelled = False
+        self._close_pending = False
         self._worker = None
         set_window_icon(self)
         self._build_common()
@@ -72,26 +75,62 @@ class _BaseSnapshotDialog(QDialog):
         self._was_paused = bool(self.player.property("pause", False))
         self.player.pause(True)
         self._cancelled = False
+        self._close_pending = False
         self.progress.setValue(0)
         self.progress.setVisible(True)
         self.run_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
         self._worker = SnapshotWorker(task, self)
         self._worker.progress.connect(self._progress_cb)
-        self._worker.finished.connect(self._on_task_finished)
+        self._worker.finished.connect(self._on_worker_finished)
         self._worker.start()
 
     def _end(self) -> None:
         self.progress.setVisible(False)
         self.run_btn.setEnabled(True)
         self.cancel_btn.setEnabled(False)
-        self._worker = None
+        # v1.2.3：工作线程仍在运行时不能丢引用（QThread 运行中被销毁会导致进程崩溃）。
+        worker = self._worker
+        if worker is not None:
+            try:
+                if worker.isRunning():
+                    worker.wait(5000)
+            except Exception:
+                pass
+            if not worker.isRunning():
+                self._worker = None
         # v1.2.2：在 GUI 线程确保恢复播放状态（截图前在播放则继续播放）。
         if not getattr(self, "_was_paused", False):
             try:
                 self.player.pause(False)
             except Exception:
                 pass
+
+    def _on_worker_finished(self, ok: bool, message: str) -> None:
+        """线程结束回调：用户在运行中关闭对话框时静默收尾，不弹提示框。"""
+        if self._close_pending:
+            self._end()
+            self._close_pending = False
+            super().reject()
+            return
+        self._on_task_finished(ok, message)
+
+    def reject(self) -> None:
+        """关闭按钮/Esc：任务仍在跑时改为请求取消并等待线程收尾，避免销毁运行中的线程。"""
+        worker = self._worker
+        if worker is not None and worker.isRunning():
+            self._close_pending = True
+            self._on_cancel()
+            return
+        super().reject()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        worker = self._worker
+        if worker is not None and worker.isRunning():
+            self.reject()
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def _on_task_finished(self, ok: bool, message: str) -> None:  # pragma: no cover
         raise NotImplementedError
@@ -108,8 +147,8 @@ class _BaseSnapshotDialog(QDialog):
 
 
 class ThumbnailDialog(_BaseSnapshotDialog):
-    def __init__(self, metrics, player, parent=None) -> None:
-        super().__init__(metrics, player, parent)
+    def __init__(self, metrics, player, parent=None, fmt: str = "png") -> None:
+        super().__init__(metrics, player, parent, fmt=fmt)
         self.setWindowTitle(tr("缩略图"))
         self.setMinimumWidth(metrics.s(420))
         layout = QVBoxLayout(self)
@@ -147,7 +186,7 @@ class ThumbnailDialog(_BaseSnapshotDialog):
 
         self.output_edit = QLineEdit()
         self.output_edit.setText(
-            os.path.join(user_data_root(), f"{_video_stem(self.player)}_thumbnail.png")
+            os.path.join(user_data_root(), f"{_video_stem(self.player)}_thumbnail.{self._fmt}")
         )
         pick = compact_button(QPushButton(tr("浏览")), self.m, width=None)
         pick.clicked.connect(self._pick_output)
@@ -165,10 +204,11 @@ class ThumbnailDialog(_BaseSnapshotDialog):
 
     def _pick_output(self) -> None:
         default = self.output_edit.text().strip() or os.path.join(
-            user_data_root(), f"{_video_stem(self.player)}_thumbnail.png"
+            user_data_root(), f"{_video_stem(self.player)}_thumbnail.{self._fmt}"
         )
         path, _ = get_save_file(
-            self, tr("选择保存位置"), default, "PNG (*.png)", self.m
+            self, tr("选择保存位置"), default,
+            tr("图片 (*.png *.jpg *.webp *.bmp)"), self.m,
         )
         if path:
             self.output_edit.setText(path)
@@ -188,7 +228,7 @@ class ThumbnailDialog(_BaseSnapshotDialog):
         def task(progress, cancelled):
             return build_thumbnail(
                 self.player, output, columns, rows,
-                0, sample_range, "png",
+                0, sample_range, self._fmt,
                 progress, cancelled, include_subtitles,
             )
 
@@ -204,8 +244,8 @@ class ThumbnailDialog(_BaseSnapshotDialog):
 
 
 class ContinuousDialog(_BaseSnapshotDialog):
-    def __init__(self, metrics, player, parent=None) -> None:
-        super().__init__(metrics, player, parent)
+    def __init__(self, metrics, player, parent=None, fmt: str = "png") -> None:
+        super().__init__(metrics, player, parent, fmt=fmt)
         self.setWindowTitle(tr("连续截图"))
         self.setMinimumWidth(metrics.s(420))
         layout = QVBoxLayout(self)
@@ -288,7 +328,7 @@ class ContinuousDialog(_BaseSnapshotDialog):
             ok, failed = continuous_snapshots(
                 self.player, directory, prefix,
                 start_mode, interval_mode,
-                interval, count, "png",
+                interval, count, self._fmt,
                 progress, cancelled,
                 False,
             )

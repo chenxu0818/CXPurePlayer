@@ -22,17 +22,22 @@ def _make_win():
 
 
 def test_version_is_114():
-    assert APP_VERSION == APP_VERSION_TAG == "v1.2.0"
+    assert APP_VERSION == APP_VERSION_TAG == "v1.2.3"
 
 
 def test_diagnose_log_file_created_and_written():
-    """诊断日志写入独立文件 log/yyyy-MM-dd-diagnose.log。"""
+    """诊断日志写入独立文件 log/yyyy-MM-dd-diagnose.log（默认关闭，需显式开启）。"""
     from datetime import datetime
     from app.core.settings import user_data_root
+    from app.core import diagnostics
     from app.core.diagnostics import diag, diag_header
 
-    diag_header("v1.1.4-test")
-    diag("测试", "诊断日志写入校验")
+    diagnostics.set_enabled(True)
+    try:
+        diag_header("v1.1.4-test")
+        diag("测试", "诊断日志写入校验")
+    finally:
+        diagnostics.set_enabled(False)
     path = os.path.join(
         user_data_root(), "log", f"{datetime.now():%Y-%m-%d}-diagnose.log"
     )
@@ -48,6 +53,7 @@ def test_diag_every_throttles():
 
     key = "test_throttle_unique_key"
     diagnostics._last.pop(key, None)
+    diagnostics.set_enabled(True)
     calls = []
     import app.core.diagnostics as d
     original = d.diag
@@ -57,6 +63,7 @@ def test_diag_every_throttles():
             d.diag_every("t", "msg", 60.0, key=key)
     finally:
         d.diag = original
+        d.set_enabled(False)
     assert len(calls) == 1
 
 

@@ -87,7 +87,8 @@ a = Analysis(
 # 项目只使用 QtCore / QtGui / QtWidgets。已用 PE 导入表确认：Qt6Core/Qt6Gui/
 # Qt6Widgets 及三个 .pyd 仅互相依赖，下列 DLL 均为 hook 顺带收集，从未加载。
 # 保留：qwindows.dll（唯一运行时平台插件）、qico.dll（ICO 资源）、
-#       qjpeg.dll（截图/外部图片）、qmodernwindowsstyle.dll（原生样式）。
+#       qjpeg.dll（截图/外部图片）、qwebp.dll（截图 WEBP 输出）、
+#       qmodernwindowsstyle.dll（原生样式）。
 # 应急回退：设置环境变量 CXPUREPLAYER_KEEP_QT_ALL=1 可跳过裁剪。
 _TRIM_QT_BINARIES = {
     # 大型未用 Qt 模块
@@ -99,7 +100,7 @@ _TRIM_QT_BINARIES = {
     # 未用 Qt 插件（图标自绘，无需 SVG；仅保留 ICO/JPEG）
     "qtuiotouchplugin.dll", "qsvgicon.dll", "qgif.dll", "qicns.dll",
     "qpdf.dll", "qsvg.dll", "qtga.dll", "qtiff.dll", "qwbmp.dll",
-    "qwebp.dll", "qtvirtualkeyboardplugin.dll",
+    "qtvirtualkeyboardplugin.dll",
     # 平台插件：仅保留 qwindows.dll
     "qdirect2d.dll", "qminimal.dll", "qoffscreen.dll",
 }
@@ -120,7 +121,7 @@ pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(
     pyz, a.scripts, a.binaries, a.zipfiles, a.datas, [],
-    name='CXPurePlayer-v1.2.2-win-x64',
+    name='CXPurePlayer-v1.2.3-win-x64',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

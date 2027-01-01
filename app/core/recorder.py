@@ -358,6 +358,7 @@ class Recorder(QObject):
         task.size = 0
         task.error = ""
         task.run_index = int(task.run_index or 0) + 1
+        self._retry_count.pop(task.id, None)
         return True
 
     def _spawn_next_task(self, task: RecordTask, now: datetime) -> Optional[RecordTask]:
@@ -394,6 +395,7 @@ class Recorder(QObject):
             run_index=int(task.run_index or 0) + 1,
         )
         self._tasks.append(follow)
+        self._retry_count.pop(task.id, None)
         return follow
 
     def _expire_waiting(self, task: RecordTask, now: datetime, reason: str = "任务已过期") -> None:
@@ -436,6 +438,7 @@ class Recorder(QObject):
         if task.status == TaskStatus.RECORDING.value:
             return "录制中的任务请先停止或取消"
         self._tasks.remove(task)
+        self._retry_count.pop(task_id, None)
         self._save()
         self.tasksChanged.emit()
         return ""
@@ -491,6 +494,9 @@ class Recorder(QObject):
 
     def _launch(self, task: RecordTask, retry: bool = False) -> None:
         if task.id in self._instances:
+            return
+        if retry and task.status != TaskStatus.RECORDING.value:
+            # 重试定时器到点时任务可能已被停止/重排/取消，不能再开录。
             return
         fmt = task.record_format
         ext = source_extension(task.url) if fmt == "source" else fmt
@@ -554,6 +560,9 @@ class Recorder(QObject):
         self._instances[task.id] = instance
         # 记录使用的录制后端，供停止/断流判定使用
         self._backend[task.id] = "ffmpeg" if use_ffmpeg else "mpv"
+        if not retry:
+            # 新一轮（非重试）录制开始，清零该任务上一轮遗留的重试计数。
+            self._retry_count.pop(task.id, None)
         task.status = TaskStatus.RECORDING.value
         task.output = path
         task.started_ts = stamp
@@ -678,6 +687,7 @@ class Recorder(QObject):
                 except Exception:
                     pass
         self._backend.pop(task_id, None)
+        self._retry_count.pop(task_id, None)
         if used_ffmpeg:
             self._log_ffmpeg_errors(task_id)
         task.status = TaskStatus.COMPLETED.value
@@ -711,11 +721,17 @@ class Recorder(QObject):
             if used_ffmpeg:
                 ffmpeg_recorder.stop(instance)
             else:
+                # 与 stop_task 一致：先清空 stream-record 让 muxer 写尾再终止。
+                try:
+                    instance.stream_record = ""
+                except Exception as exc:
+                    record_logger.warning(f"任务 {task_id} 取消时写尾失败：{exc}")
                 try:
                     instance.terminate()
                 except Exception:
                     pass
         self._backend.pop(task_id, None)
+        self._retry_count.pop(task_id, None)
         if used_ffmpeg:
             self._log_ffmpeg_errors(task_id)
         task.status = TaskStatus.CANCELLED.value
@@ -765,13 +781,57 @@ class Recorder(QObject):
         )
         QTimer.singleShot(
             self._settings.record_retry_interval * 1000,
-            lambda: self._launch(task, retry=True) if self.find(task.id) is task else None,
+            lambda tid=task.id: self._retry_launch(tid),
         )
 
-    def shutdown(self) -> None:
+    def _retry_launch(self, task_id: str) -> None:
+        """重试定时器回调：仅当任务仍在录制中且未到结束时刻才重新开录。
+
+        任务在等待重试期间可能已被停止、取消、删除，或循环任务已重排回
+        「等待中」；此时必须丢弃这次重试，否则会绕过录制时间窗提前开录。
+        """
+        task = self.find(task_id)
+        if task is None or task.status != TaskStatus.RECORDING.value:
+            return
+        if task.id in self._instances:
+            return
+        end = parse_time(task.end_time)
+        if end is None or datetime.now() >= end:
+            return
+        self._launch(task, retry=True)
+
+    def shutdown(self, stop_recordings: bool = True) -> None:
+        """退出清理。
+
+        stop_recordings=True（默认）：正常收尾所有录制任务（保存并标记完成/重排）。
+        stop_recordings=False：仅终止采集进程，保留任务「录制中」状态，
+        下次启动由 _restore() 标记为「程序中断」，供退出确认里选「否」使用。
+        """
         self.stop_timer()
-        for task_id in list(self._instances):
-            self.stop_task(task_id, user=False)
+        if stop_recordings:
+            for task_id in list(self._instances):
+                self.stop_task(task_id, user=False)
+        else:
+            for task_id in list(self._instances):
+                instance = self._instances.pop(task_id, None)
+                used_ffmpeg = self._backend.pop(task_id, None) == "ffmpeg"
+                if instance is None:
+                    continue
+                if used_ffmpeg:
+                    try:
+                        ffmpeg_recorder.stop(instance)
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        instance.stream_record = ""
+                    except Exception:
+                        pass
+                    try:
+                        instance.terminate()
+                    except Exception:
+                        pass
+        self._retry_count.clear()
 
     # ---------- 内部 ----------
     def _notify(self, task: RecordTask) -> None:

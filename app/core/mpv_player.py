@@ -84,8 +84,6 @@ class MpvPlayer(QObject):
         self._state = MediaState()
         self._external_audio: List[TrackInfo] = []
         self._external_sub: List[TrackInfo] = []
-        self._external_audio_index = 0
-        self._external_sub_index = 0
         # macOS 的 vo=libmpv 渲染上下文，由 QOpenGLWidget 创建并驱动。
         self._render_ctx = None
 
@@ -479,6 +477,8 @@ class MpvPlayer(QObject):
                         codec=str(item.get("codec", "")),
                         language=str(item.get("lang", "")),
                         title=str(item.get("title", "")),
+                        external=bool(item.get("external")),
+                        path=str(item.get("external-filename", "") or ""),
                     )
                 )
             except Exception:
@@ -761,30 +761,68 @@ class MpvPlayer(QObject):
                 return 0
         return 0
 
+    def _track_ids(self, kind: str):
+        """mpv track-list 中指定类型的 id 集合；属性不可用返回 None。"""
+        value = self.property("track-list")
+        if not isinstance(value, list):
+            return None
+        ids: set[int] = set()
+        for item in value:
+            if not isinstance(item, dict) or str(item.get("type", "")) != kind:
+                continue
+            try:
+                track_id = int(item.get("id", 0) or 0)
+            except (TypeError, ValueError):
+                continue
+            if track_id > 0:
+                ids.add(track_id)
+        return ids
+
+    def _wait_new_track_id(self, kind: str, before, timeout: float = 0.8) -> int:
+        """audio-add/sub-add 后等待新轨道进入 track-list，返回 mpv 真实 track id。
+
+        外挂轨道由 mpv 异步打开并分配 id，不能用本地自增计数代替，否则后续
+        track-remove 可能删错轨道。
+        """
+        if before is None:
+            return 0
+        deadline = time.monotonic() + timeout
+        while True:
+            current = self._track_ids(kind)
+            if current is not None:
+                added = sorted(current - before)
+                if added:
+                    return added[0]
+            if time.monotonic() >= deadline:
+                return 0
+            time.sleep(0.03)
+
     def add_external_audio(self, path: str) -> None:
         if self._available and self._mpv is not None:
-            info = TrackInfo(
-                index=self._external_audio_index, track_type="audio",
-                codec=os.path.splitext(path)[1].lstrip(".").lower(),
-                title=os.path.basename(path), external=True, path=path,
-            )
-            self._external_audio.append(info)
-            self._mpv.command("audio-add", path, "auto", os.path.basename(path))
-            self._external_audio_index += 1
-            log_info(f"添加外部音轨：{path}")
+            before = self._track_ids("audio")
+            try:
+                self._mpv.command("audio-add", path, "auto", os.path.basename(path))
+            except Exception as exc:
+                self.errorOccurred.emit(str(exc))
+                return
+            track_id = self._wait_new_track_id("audio", before)
+            if track_id:
+                self._external_audio.append(
+                    TrackInfo(
+                        index=track_id, track_type="audio",
+                        codec=os.path.splitext(path)[1].lstrip(".").lower(),
+                        title=os.path.basename(path), external=True, path=path,
+                    )
+                )
+            log_info(f"添加外部音轨：{path}（track id={track_id}）")
 
     def add_external_subtitle(self, path: str, encoding: str = "auto",
                               secondary: bool = False) -> None:
         if self._available and self._mpv is not None:
-            info = TrackInfo(
-                index=self._external_sub_index, track_type="sub",
-                codec=os.path.splitext(path)[1].lstrip(".").lower(),
-                title=os.path.basename(path), external=True, path=path,
-            )
-            self._external_sub.append(info)
             previous_sid = self.current_subtitle_track() if secondary else 0
+            before = self._track_ids("sub")
             # 必须用 select：本机 mpv 0.42 的 auto 只把轨道加入列表，不会选中，
-            # 用户添加外挂字幕（含 PGS .sup）后会看不到字幕。
+            # 用户添加外挂字幕（含 PGS .sup）后看不到字幕。
             args = [path, "select", os.path.basename(path)]
             if encoding and encoding != "auto":
                 args.append(encoding)
@@ -793,15 +831,24 @@ class MpvPlayer(QObject):
             except Exception as exc:
                 self.errorOccurred.emit(str(exc))
                 return
+            new_sid = self.current_subtitle_track()
+            if new_sid <= 0:
+                new_sid = self._wait_new_track_id("sub", before)
             if secondary:
                 # sub-add select 会临时把新轨道设为主字幕，恢复原主字幕后
                 # 再把新轨道设为次级字幕，保证两路字幕互不干扰。
-                new_sid = self.current_subtitle_track()
                 self.set_subtitle_track(previous_sid)
                 if new_sid:
                     self.set_secondary_subtitle_track(new_sid)
-            self._external_sub_index += 1
-            log_info(f"{'添加外部次级字幕' if secondary else '添加外部字幕'}：{path}")
+            if new_sid:
+                self._external_sub.append(
+                    TrackInfo(
+                        index=new_sid, track_type="sub",
+                        codec=os.path.splitext(path)[1].lstrip(".").lower(),
+                        title=os.path.basename(path), external=True, path=path,
+                    )
+                )
+            log_info(f"{'添加外部次级字幕' if secondary else '添加外部字幕'}：{path}（track id={new_sid}）")
 
     def remove_external(self, info: TrackInfo) -> None:
         if self._available and self._mpv is not None:

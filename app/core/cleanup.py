@@ -6,10 +6,10 @@
 - is_dir：是否为目录
 - size：字节数（目录为其下所有文件累计）
 
-v1.2.2：缓存统一放在 ``<TEMP>/CXPurePlayer`` 专属目录（由 cache_dir 提供），
-不再散落在 TEMP 根；同时兼容列出历史版本残留在 TEMP 根的 ``cx*`` / ``_MEI*``，
-便于在清理弹窗中一并删除。排除 CXVideoCutter 的 cxvc*/cx-video-cutter-*；
-``_MEI*`` 用目录内 bin/libmpv-2.dll 判定为本项目，且**只排除当前运行的 sys._MEIPASS**。
+v1.2.2：缓存统一放在 ``<TEMP>/CXPurePlayer`` 专属目录（由 cache_dir 提供）。
+v1.2.3：缓存清理只扫描该专属目录，不再扫描系统 TEMP 根目录（旧版按 ``cx*``
+前缀兼容历史残留会误列其它程序的临时文件）。``_MEI*`` 仍以目录内
+``bin/libmpv-2.dll`` 判定归属，且排除当前运行的 ``sys._MEIPASS``。
 日志 = ``<user_data_root>/log`` 下的 ``*.log`` 文件。
 """
 from __future__ import annotations
@@ -17,7 +17,6 @@ from __future__ import annotations
 import os
 import shutil
 import sys
-import tempfile
 import time
 from dataclasses import dataclass
 
@@ -46,11 +45,6 @@ class CleanupEntry:
 def cache_root() -> str:
     """v1.2.2：本项目专属缓存目录 <TEMP>/CXPurePlayer。"""
     return dedicated_cache_root()
-
-
-def legacy_temp_root() -> str:
-    """系统 TEMP 根，仅用于兼容列出历史版本散落的缓存残留。"""
-    return tempfile.gettempdir()
 
 
 def log_root() -> str:
@@ -114,13 +108,11 @@ def _entry_mtime(entry: CleanupEntry) -> float:
 
 
 def _is_our_cache_name(name: str) -> bool:
-    """CXPurePlayer 的 cx 缓存名：cx 开头，但排除 CXVideoCutter 的 cxvc*。
+    """专属缓存目录内的本项目缓存命名。
 
     本项目的缓存：当前版本 ``cxp_*``（c-x-p），历史版本残留 ``cx_*``
-    （c-x-下划线，如 cx_v101_*/cx_record_*/cx_remember_*），都要纳入。
-    另一项目 CXVideoCutter 的缓存前缀是 ``cxvc``（cxvc-keyframes / cxvc_*.jpg）
-    和 ``cx-video-cutter-*``，必须排除以免误列 / 误删。连接符既有 ``-`` 也有
-    ``_``，所以按前缀 ``cxvc`` 整体排除，不能只匹配 ``cxvc-``。
+    （c-x-下划线，如 cx_v101_*/cx_record_*/cx_remember_*）。
+    仍排除 CXVideoCutter 的 ``cxvc*``/``cx-video-cutter*`` 前缀（防御性过滤）。
     """
     if not name.startswith("cx"):
         return False
@@ -147,21 +139,14 @@ def _is_cache_entry(name: str, path: str) -> bool:
 
 
 def cache_entries() -> list[CleanupEntry]:
-    """CXPurePlayer 缓存：<TEMP>/CXPurePlayer 专属目录 + 历史散落 TEMP 根的残留。
+    """CXPurePlayer 缓存：只扫描 ``<TEMP>/CXPurePlayer`` 专属目录。
 
-    v1.2.2：新缓存全部落在专属目录，不再直接写 TEMP 根；这里同时扫描历史 TEMP 根，
-    让旧版本遗留的 cxp_* / cx_* / _MEI* 也能在清理弹窗中一并清除。
-    _MEI* 解压目录只纳入历史版本残留（含 libmpv 判定为本项目），当前运行版本的
-    ``sys._MEIPASS`` 自身排除。只列顶层条目本身；目录只显示一条，不递归展示内部文件。
+    v1.2.3：取消系统 TEMP 根目录兼容扫描，避免把其它程序以 ``cx`` 开头的临时
+    文件误列为本项目缓存并删除。_MEI* 解压目录只纳入历史版本残留（含 libmpv
+    判定为本项目），当前运行版本的 ``sys._MEIPASS`` 自身排除。只列顶层条目
+    本身；目录只显示一条，不递归展示内部文件。
     """
-    root = cache_root()
-    legacy = legacy_temp_root()
-    seen: set = set()
-    entries = _entries_in(root, _is_cache_entry, seen)
-    if os.path.normcase(os.path.abspath(root)) != os.path.normcase(os.path.abspath(legacy)):
-        entries += _entries_in(legacy, _is_cache_entry, seen)
-    entries.sort(key=lambda e: (_entry_mtime(e), e.name.lower()))
-    return entries
+    return _entries_in(cache_root(), _is_cache_entry)
 
 
 def log_entries() -> list[CleanupEntry]:

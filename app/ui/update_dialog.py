@@ -108,7 +108,8 @@ class UpdateDialog(QDialog):
             QMessageBox.warning(self, tr("更新"), message)
 
     # ---------- 下载 ----------
-    def _on_found(self, version: str, url: str, asset_name: str) -> None:
+    def _on_found(self, version: str, url: str, asset_name: str,
+                  expected_sha256: str = "") -> None:
         answer = QMessageBox.question(
             self, tr("发现新版本"),
             tr("发现新版本下载询问").format(version=version),
@@ -117,13 +118,18 @@ class UpdateDialog(QDialog):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        if not url or not asset_name:
+        if not url or not asset_name or not expected_sha256:
+            QMessageBox.warning(self, tr("更新"), tr("未找到安装包"))
+            return
+        # 资产名只取文件名部分，避免异常响应把文件写到应用目录之外。
+        safe_name = os.path.basename(asset_name.replace("\\", "/"))
+        if not safe_name or safe_name != asset_name or ".." in safe_name:
             QMessageBox.warning(self, tr("更新"), tr("未找到安装包"))
             return
 
-        target = os.path.join(user_data_root(), asset_name)
+        target = os.path.join(user_data_root(), safe_name)
         self.status.setText(tr("正在下载更新"))
-        downloader = UpdateDownloader(url, target, self)
+        downloader = UpdateDownloader(url, target, expected_sha256, self)
         downloader.progress.connect(
             lambda percent: self.status.setText(
                 tr("正在下载更新百分比").format(percent=percent)
@@ -147,9 +153,20 @@ class UpdateDialog(QDialog):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        # 退出当前进程后再启动新版，避免文件占用 / 旧进程残留。
+        # 先走主窗口的统一退出清理（保存播放位置、停止录制/播放器、收起托盘），
+        # 避免旧实现直接 quit() 跳过 _finalize_exit 导致录制悬挂/进度丢失；
+        # 用户在退出确认里取消时不再启动新版。
+        window = self.parent()
+        quit_handler = getattr(window, "_quit_from_tray", None)
+        if callable(quit_handler):
+            quit_handler()
+            if not getattr(window, "_exit_finalized", False):
+                return
+        else:
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
         QProcess.startDetached(path, [], os.path.dirname(path))
-        QApplication.instance().quit()
 
     # ---------- 生命周期 ----------
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 回调

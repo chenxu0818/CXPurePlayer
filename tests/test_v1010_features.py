@@ -17,8 +17,8 @@ def _app():
 
 
 def test_version_is_1010():
-    assert APP_VERSION == "v1.2.0"
-    assert APP_VERSION_TAG == "v1.2.0"
+    assert APP_VERSION == "v1.2.3"
+    assert APP_VERSION_TAG == "v1.2.3"
 
 
 def test_normal_window_playlist_is_docked_not_floating():
@@ -34,7 +34,7 @@ def test_normal_window_playlist_is_docked_not_floating():
 
     assert win.dock.isVisible()
     assert not win.dock.isFloating(), "普通窗口播放列表不应浮动"
-    assert win.dock.width() == 300
+    assert win.dock.width() == win.metrics.s(300)
     assert win.dock.x() >= 0 and win.dock.x() < win.width()
     win.close()
 
@@ -54,13 +54,13 @@ def test_docked_playlist_survives_maximize_and_restore():
     app.processEvents()
     assert not win.dock.isFloating()
     assert win.dock.isVisible()
-    assert win.dock.width() == 300
+    assert win.dock.width() == win.metrics.s(300)
 
     win.showNormal()
     app.processEvents()
     assert not win.dock.isFloating()
     assert win.dock.isVisible()
-    assert win.dock.width() == 300
+    assert win.dock.width() == win.metrics.s(300)
     win.close()
 
 
@@ -84,7 +84,7 @@ def test_fullscreen_roundtrip_keeps_playlist_visible_and_docked():
     assert win._playlist_visible
     assert win.dock.isVisible()
     assert not win.dock.isFloating()
-    assert win.dock.width() == 300
+    assert win.dock.width() == win.metrics.s(300)
     assert win.control.list_btn.isChecked()
     win.close()
 

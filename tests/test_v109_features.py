@@ -19,8 +19,8 @@ def _app():
 
 
 def test_version_is_109():
-    assert APP_VERSION == "v1.2.0"
-    assert APP_VERSION_TAG == "v1.2.0"
+    assert APP_VERSION == "v1.2.3"
+    assert APP_VERSION_TAG == "v1.2.3"
 
 
 def test_mpeg_audio_layer2_is_mp2_not_mp3():
@@ -97,7 +97,7 @@ def test_float_and_fullscreen_dock_width_consistent():
     app.processEvents()
     full_w = win.dock.width()
     # 两种模式都固定 300；仅当窗口窄于 300 时才收窄。
-    assert normal_w == 300
-    assert full_w == 300
+    assert normal_w == win.metrics.s(300)
+    assert full_w == win.metrics.s(300)
     assert normal_w == win.dock.sizeHint().width()
     win.close()

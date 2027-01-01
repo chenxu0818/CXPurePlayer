@@ -147,13 +147,22 @@ class Channel:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Channel":
+        name = str(data.get("name", "") or "")
+        url = str(data.get("url", "") or "")
+        if not name.strip() and not url.strip():
+            raise ValueError("频道缺少名称与地址")
+        enabled_raw = data.get("enabled", True)
+        if isinstance(enabled_raw, str):
+            enabled = enabled_raw.strip().lower() in ("1", "true", "yes", "on")
+        else:
+            enabled = bool(enabled_raw)
         return cls(
-            name=str(data.get("name", "")),
-            url=str(data.get("url", "")),
+            name=name,
+            url=url,
             group=str(data.get("group", "默认分组") or "默认分组"),
             logo=str(data.get("logo", "") or ""),
             note=str(data.get("note", "") or ""),
-            enabled=bool(data.get("enabled", True)),
+            enabled=enabled,
         )
 
 

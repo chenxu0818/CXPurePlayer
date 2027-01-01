@@ -1611,14 +1611,16 @@ class MainWindow(QMainWindow):
 
         name = os.path.splitext(os.path.basename(self._current_path))[0] or "snapshot"
         name = "".join(c for c in name if c not in '\\/:*?"<>|')
-        # 默认文件名带视频名前缀与截图时间戳；核心检测到时间戳后不会重复添加
-        default = f"{name}_snapshot_{_stamp()}.png"
+        # 默认文件名按设置里的截图格式（png/jpg/webp/bmp）；用户在保存对话框
+        # 里改了后缀时以用户输入的后缀为准。核心检测到时间戳后不会重复添加。
+        fmt = self.settings.screenshot_format
+        default = f"{name}_snapshot_{_stamp()}.{fmt}"
         path, _ = get_save_file(
             self, tr("选择保存位置"), os.path.join(user_data_root(), default),
-            tr("图片 (*.png)"), self.metrics,
+            tr("图片 (*.png *.jpg *.webp *.bmp)"), self.metrics,
         )
         if path:
-            saved = single_snapshot(self.player, path, True)
+            saved = single_snapshot(self.player, path, True, fmt)
             if saved:
                 self._update_status(f"{tr('完成')}: {saved}")
             else:
@@ -1628,14 +1630,18 @@ class MainWindow(QMainWindow):
         if not self.player.available:
             self._on_error(tr("播放内核未就绪"))
             return
-        dialog = ThumbnailDialog(self.metrics, self.player, self)
+        dialog = ThumbnailDialog(
+            self.metrics, self.player, self, fmt=self.settings.screenshot_format
+        )
         dialog.exec()
 
     def _continuous(self) -> None:
         if not self.player.available:
             self._on_error(tr("播放内核未就绪"))
             return
-        dialog = ContinuousDialog(self.metrics, self.player, self)
+        dialog = ContinuousDialog(
+            self.metrics, self.player, self, fmt=self.settings.screenshot_format
+        )
         dialog.exec()
 
     # ---------- IPTV ----------
@@ -2962,16 +2968,32 @@ class MainWindow(QMainWindow):
         if app is not None:
             app.quit()
 
-    def _finalize_exit(self) -> None:
-        """真正退出前的统一清理：收起托盘、保存进度、停录制/播放器。"""
+    def _finalize_exit(self, stop_recordings: bool = True) -> None:
+        """真正退出前的统一清理：收起托盘、保存进度、停录制/播放器。
+
+        每一步独立容错：任一步异常都不能阻断后续清理与事件循环退出，
+        避免用户点了退出却残留进程或丢失清理机会。
+        """
         if getattr(self, "_exit_finalized", False):
             return
         self._exit_finalized = True
         if hasattr(self, "_tray"):
-            self._tray.hide()
-        self._save_playback_position()
-        self.recorder.shutdown()
-        self.player.shutdown()
+            try:
+                self._tray.hide()
+            except Exception as exc:
+                log_error(f"[退出] 隐藏托盘失败：{exc}")
+        try:
+            self._save_playback_position()
+        except Exception as exc:
+            log_error(f"[退出] 保存播放位置失败：{exc}")
+        try:
+            self.recorder.shutdown(stop_recordings=stop_recordings)
+        except Exception as exc:
+            log_error(f"[退出] 停止录制失败：{exc}")
+        try:
+            self.player.shutdown()
+        except Exception as exc:
+            log_error(f"[退出] 停止播放器失败：{exc}")
         self._quit_app()
 
     def _quit_from_tray(self) -> None:
@@ -3001,8 +3023,10 @@ class MainWindow(QMainWindow):
                 answer = QMessageBox.question(
                     self, tr("提示"),
                     f"{len(active)} {tr('录制中')}，最小化到托盘后录制仍会继续。",
+                    QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel,
                 )
-                if answer == QMessageBox.StandardButton.Cancel:
+                if answer != QMessageBox.StandardButton.Ok:
                     self._force_quit = False
                     event.ignore()
                     return
@@ -3042,15 +3066,23 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         active = [task for task in self.recorder.tasks if task.status == TaskStatus.RECORDING.value]
+        keep_recording = False
         if active:
             answer = QMessageBox.question(
                 self, tr("提示"),
                 f"{len(active)} {tr('录制中')}，是否停止录制并保存？\n"
                 f"{tr('是')} = 停止并保存；{tr('否')} = 保持当前任务（进程退出后视为中断）",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+                | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
             )
-            if answer == QMessageBox.StandardButton.Cancel:
+            if answer not in (QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No):
+                # 取消（含点窗口关闭 X / Esc）→ 放弃退出。
                 self._force_quit = False
                 event.ignore()
                 return
-        self._finalize_exit()
+            # 否：保持录制任务状态为「录制中」直接退出，下次启动由 _restore()
+            # 标记为「程序中断」，而不是像「是」那样收尾保存为已完成。
+            keep_recording = answer == QMessageBox.StandardButton.No
+        self._finalize_exit(stop_recordings=not keep_recording)
         event.accept()
