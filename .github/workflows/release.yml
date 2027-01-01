@@ -101,22 +101,23 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
           path: artifacts
+
+      - name: Prepare release notes
+        run: python3 build_tools/windows/release_notes.py
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: CXPurePlayer ${{ env.RELEASE_TAG }}
-          body: |
-            自动构建发布：${{ env.RELEASE_TAG }}
-
-            - Windows x64 单文件 EXE：内置 LGPL 版 libmpv 与 Qt 运行时
-            - SHA256SUMS.txt：安装包 SHA256 校验清单（应用内更新会强制校验）
-            - 完整功能与操作说明见仓库 README.md
+          body_path: dist/RELEASE_BODY.md
           overwrite_files: true
           files: |
             artifacts/windows-exe/*.exe
