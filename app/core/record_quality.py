@@ -10,13 +10,16 @@ ffmpeg 整流录制（``-c copy``）不解码、不纠错，源 HLS 的坏片/�
 - ``inspect_recording()``：ffprobe 扫描全部流，返回质量报告；
 - ``summarize_ffmpeg_log()``：从 ffmpeg stderr 日志里提取关键错误摘要。
 
-v1.1.8：现场录制文件暴露出旧检查的两个盲点，本次补齐：
-1. 旧版只扫 v:0 且把时间戳排序后再找空洞，因此「某条音轨中途停止写入」
-   （如 ac3 轨比视频短十几分钟）完全测不出。现在扫描**全部流**，逐流统计
-   空洞，并用 ``stream_spread`` 属性检测多轨时长错位。
-2. 旧版不比较「计划录制时长」，因此分片过期导致的整体时长短缺（如计划
-   60 分钟实际 55 分钟）测不出。现在 ``inspect_recording()`` 可接收计划
-   时长，用 ``planned_shortfall()`` 检出短缺。
+实现与文档对齐（v1.2.4 起）：
+- 时间戳空洞只对**视频流 v:0** 的 packet 时间戳统计；``timestamp_gaps()``
+  会先把时间戳升序排序再比较相邻间隔，因此只能发现正向空洞，不能发现
+  时间戳回退。
+- 全部音视频流的时长通过 ``ffprobe -show_entries stream=duration`` 读取，
+  仅用于 ``stream_spread`` 多轨时长错位检测（如某条音轨中途停止写入，
+  比视频短十几分钟）；并不逐流扫描 packet 空洞。
+- ``inspect_recording()`` 可接收计划录制时长，用 ``shortfall`` /
+  ``has_shortfall`` 检出分片过期导致的整体时长短缺（如计划 60 分钟实际
+  55 分钟）。
 """
 
 from __future__ import annotations
@@ -167,10 +170,11 @@ class QualityReport:
 
 
 def timestamp_gaps(timestamps: Iterable[float], threshold: float = GAP_THRESHOLD) -> List[GapInfo]:
-    """从已排序的 packet 时间戳中找出空洞。
+    """从 packet 时间戳中找出正向空洞。
 
-    ``timestamps`` 允许未排序（ffprobe 输出按流交织），函数内部按数值排序后
-    比较相邻间隔。无效值（None / 非数字）会被忽略。
+    ``timestamps`` 允许未排序（ffprobe 输出按流交织），函数内部先按数值升序
+    排序再比较相邻间隔，因此只统计正向间隔超过阈值的空洞，不检测时间戳回退。
+    无效值（None / 非数字）会被忽略。
     """
     values: List[float] = []
     for raw in timestamps:
@@ -236,10 +240,11 @@ def _stream_durations(path: str, binary: str, timeout: int) -> dict[str, float]:
 def inspect_recording(
     path: str, timeout: int = 300, planned_duration: float = 0.0
 ) -> QualityReport:
-    """用 ffprobe 扫描视频流时间戳与全部流时长，检测空洞/错位/短缺。
+    """用 ffprobe 扫描视频流 v:0 的时间戳空洞与全部流时长，检测空洞/错位/短缺。
 
     扫描在录制线程或独立 QThread 中调用，文件通常在数十 MB 到数 GB；
-    ``-show_packets`` 只解复用不解码，成本远低于全量解码。
+    ``-show_packets`` 只解复用不解码，成本远低于全量解码。空洞只来自视频流
+    v:0 的正向 packet 间隔；其余流仅读取容器时长用于多轨错位检测。
 
     ``planned_duration`` 为计划录制秒数（任务 start_time~end_time），传入后
     可检出分片过期导致的整体时长短缺；0 表示未知（旧调用者行为不变）。

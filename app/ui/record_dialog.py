@@ -22,7 +22,7 @@ from ..core.models import (
     Channel, FREQUENCIES, RecordTask, TaskStatus, frequency_label,
 )
 from ..core.recorder import active_occurrence
-from ..core.settings import AppSettings, normalise_path
+from ..core.settings import AppSettings, is_writable_dir, normalise_path
 from .dialog_utils import (
     centered_buttons, compact_button, get_existing_directory,
     localized_button_width, lock_dialog_size,
@@ -47,6 +47,7 @@ class RecordDialog(QDialog):
         self.metrics = metrics
         self._channels = channels
         self._task = task
+        self._size_locked = False
         self.setWindowTitle(tr("新建录制任务") if task is None else tr("编辑"))
         set_window_icon(self)
         self.setMinimumWidth(metrics.s(520))
@@ -55,8 +56,10 @@ class RecordDialog(QDialog):
             self._load(task)
         elif channel is not None:
             self._select_channel(channel)
-        # v1.1.7：锁定尺寸，禁止拖拽拉伸（频率切换时 adjustSize 仍按内容重算高度）。
+        # v1.1.7：锁定尺寸，禁止拖拽拉伸；v1.2.4 起频率切换时按新内容重算高度
+        #（见 _refit_size），避免日历/星期行被截断或留下大片空白。
         lock_dialog_size(self)
+        self._size_locked = True
 
     # ---------- 构建 ----------
     def _build(self, channel: Channel | None) -> None:
@@ -224,7 +227,22 @@ class RecordDialog(QDialog):
         self._set_field_row(self.custom_widget, freq == "custom")
         if freq == "custom":
             self._update_date_hint()
-        self.adjustSize()
+        if self._size_locked:
+            self._refit_size()
+        else:
+            self.adjustSize()
+
+    def _refit_size(self) -> None:
+        """固定尺寸弹窗在频率切换后按新内容高度重算，宽度沿用已锁定的宽度。"""
+        layout = self.layout()
+        if layout is None:
+            return
+        layout.invalidate()
+        layout.activate()
+        width = self.width() or max(self.minimumWidth(), self.sizeHint().width())
+        height = self.sizeHint().height()
+        if width > 0 and height > 0:
+            self.setFixedSize(width, height)
 
     def _set_field_row(self, field, visible: bool) -> None:
         """同步 QFormLayout 中某字段所在行的 label 与 field 可见性。"""
@@ -394,6 +412,9 @@ class RecordDialog(QDialog):
             if end <= start:
                 QMessageBox.warning(self, tr("提示"), tr("结束时间必须晚于开始时间"))
                 return
+            if start < datetime.now() - timedelta(minutes=2):
+                QMessageBox.warning(self, tr("提示"), tr("开始时间不能早于当前时间"))
+                return
             start_str = start.strftime("%Y-%m-%d %H:%M")
             end_str = end.strftime("%Y-%m-%d %H:%M")
         else:
@@ -430,6 +451,9 @@ class RecordDialog(QDialog):
                     first_day = next_future_weekday(today, selected, hs, he)
                 elif freq == "custom":
                     first_day = next_future_custom(today, self._custom_dates, hs, he)
+                    if first_day is None:
+                        QMessageBox.warning(self, tr("提示"), tr("请至少选择一个未来日期"))
+                        return
                 else:  # daily
                     first_day = today
                     if datetime.combine(first_day, time(hs[0], hs[1])) <= now_dt:
@@ -442,17 +466,24 @@ class RecordDialog(QDialog):
             end_str = end_dt.strftime("%Y-%m-%d %H:%M")
 
         directory = normalise_path(self.directory.text().strip())
-        if not directory:
+        if not directory or not is_writable_dir(directory):
             QMessageBox.warning(self, tr("提示"), tr("录制目录不可写"))
             return
         selected = self.channel_combo.currentData()
         if not isinstance(selected, Channel) or not selected.url.strip():
             QMessageBox.warning(self, tr("提示"), tr("请先添加 IPTV 频道"))
             return
+        typed_content = self.content.text().strip()
+        # 空内容或界面语言下的默认占位文案统一持久化为源文案「录制」，
+        # 避免把当前界面语言写入任务数据。
+        if not typed_content or typed_content == tr("录制"):
+            content = "录制"
+        else:
+            content = typed_content
         self.values = {
             "name": selected.name,
             "url": selected.url,
-            "content": self.content.text().strip() or tr("录制"),
+            "content": content,
             "start_time": start_str,
             "end_time": end_str,
             "record_dir": directory,
@@ -506,14 +537,14 @@ def next_future_weekday(base: date, weekdays: list, hs: tuple, he: tuple) -> dat
     return base + timedelta(days=14)
 
 
-def next_future_custom(base: date, dates: list, hs: tuple, he: tuple) -> date:
-    """从自定义日期中找到下一个尚未开始的日期。"""
+def next_future_custom(base: date, dates: list, hs: tuple, he: tuple):
+    """从自定义日期中找到下一个尚未开始的日期；没有未来日期时返回 None。"""
     now_dt = datetime.now()
     candidates = sorted(d.toPython() for d in dates)
     for d in candidates:
         if d >= base and _occurs_in_future(d, hs, he, now_dt):
             return d
-    return candidates[0] if candidates else base
+    return None
 
 
 class _ElideItemDelegate(QStyledItemDelegate):

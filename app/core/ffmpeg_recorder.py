@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import time
 from typing import Optional
@@ -49,22 +50,29 @@ def ffmpeg_path() -> str:
     return ""
 
 
-def has_ffmpeg() -> bool:
-    """探测系统是否可用 ffmpeg（真正执行一次 -version）。"""
+_HAS_FFMPEG_CACHE: Optional[bool] = None
+
+
+def has_ffmpeg(refresh: bool = False) -> bool:
+    """探测系统是否可用 ffmpeg（结果缓存，不启动子进程）。
+
+    v1.2.4：不再每次开录都在 GUI 线程同步执行 ``ffmpeg -version``（慢盘或
+    杀毒软件扫描时最长阻塞 5 秒）。改为只检查随包路径或 PATH 中的可执行
+    文件是否存在并缓存结果；若文件存在但实际无法运行，spawn() 会启动失败
+    并自动回退 libmpv，行为安全。
+    """
+    global _HAS_FFMPEG_CACHE
+    if _HAS_FFMPEG_CACHE is not None and not refresh:
+        return _HAS_FFMPEG_CACHE
     binary = ffmpeg_path()
     if not binary:
-        return False
-    try:
-        result = subprocess.run(
-            [binary, "-version"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            timeout=5,
-            env=subprocess_env(),
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        return result.returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+        available = False
+    elif binary == "ffmpeg":
+        available = shutil.which("ffmpeg") is not None
+    else:
+        available = os.path.isfile(binary)
+    _HAS_FFMPEG_CACHE = available
+    return available
 
 
 def is_hls_source(url: str) -> bool:

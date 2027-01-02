@@ -133,6 +133,31 @@ def frequency_label(freq: str) -> str:
     }.get(freq, "单次")
 
 
+_ALLOWED_STREAM_SCHEMES = frozenset({
+    "http", "https", "rtmp", "rtmps", "rtsp", "rtsps", "rtp", "udp",
+    "igmp", "mms", "mmsh", "mmst", "srt", "file",
+})
+
+
+def valid_stream_url(url: str) -> bool:
+    """校验 IPTV 频道地址：协议在支持列表内，且有主机名（或 file 路径）。"""
+    from urllib.parse import urlparse
+
+    text = str(url or "").strip()
+    if not text:
+        return False
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return False
+    scheme = parsed.scheme.lower()
+    if scheme not in _ALLOWED_STREAM_SCHEMES:
+        return False
+    if scheme == "file":
+        return bool(parsed.path)
+    return bool(parsed.netloc)
+
+
 @dataclass
 class Channel:
     name: str

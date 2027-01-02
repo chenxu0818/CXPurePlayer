@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 from ..core import autostart
 from ..core.diagnostics import set_enabled as set_diagnostics_enabled
 from ..core.i18n import LANGUAGES, tr
-from ..core.settings import default_record_dir
+from ..core.settings import default_record_dir, is_writable_dir, normalise_path
 from ..core.theme import THEME_CHOICES
 from ..core.ui_scale import detect_auto_scale
 from .dialog_utils import centered_buttons, compact_button, get_existing_directory, lock_dialog_size
@@ -75,7 +75,10 @@ class SettingsDialog(QDialog):
         self.language = QComboBox()
         for code, name in LANGUAGES:
             self.language.addItem(name, code)
-        self.language.setCurrentIndex(max(0, [c for c, _ in LANGUAGES].index(self.settings.language)))
+        language_index = next(
+            (i for i, (code, _name) in enumerate(LANGUAGES) if code == self.settings.language), 0
+        )
+        self.language.setCurrentIndex(language_index)
 
         self.theme = QComboBox()
         # 主题名经 tr() 显示，切换语言时 auto_retranslate 会按 item_source 反查源文案同步
@@ -233,7 +236,9 @@ class SettingsDialog(QDialog):
     def _on_reset(self) -> None:
         """把当前对话框里的所有设置恢复为出厂默认值（需点确定生效）。"""
         defaults = self.settings.DEFAULTS
-        self.language.setCurrentIndex(max(0, [c for c, _ in LANGUAGES].index(defaults["language"])))
+        self.language.setCurrentIndex(next(
+            (i for i, (code, _name) in enumerate(LANGUAGES) if code == defaults["language"]), 0
+        ))
         self.theme.setCurrentIndex(
             max(0, next((i for i, (c, _) in enumerate(THEME_CHOICES) if c == defaults["theme"]), 0))
         )
@@ -258,13 +263,17 @@ class SettingsDialog(QDialog):
         self.close_action.setCurrentIndex(0)
 
     def _on_ok(self) -> None:
+        raw_dir = normalise_path(self.record_dir.text().strip())
+        if raw_dir and not is_writable_dir(raw_dir):
+            QMessageBox.warning(self, tr("提示"), tr("录制目录不可写"))
+            return
         self.settings.language = self.language.currentData()
         self.settings.theme = self.theme.currentData()
         self.settings.ui_scale_mode = self.scale_mode.currentData()
         self.settings.ui_scale = self.scale_value.value()
         self.settings.seek_step = int(self.seek_step.currentData())
         self.settings.screenshot_format = self.screenshot_format.currentText()
-        self.settings.record_dir = self.record_dir.text().strip() or self.settings.record_dir
+        self.settings.record_dir = raw_dir or self.settings.record_dir
         self.settings.record_format = self.record_format.currentData()
         self.settings.record_retry_interval = self.retry.value()
         self.settings.log_retention_days = self.log_retention.value()

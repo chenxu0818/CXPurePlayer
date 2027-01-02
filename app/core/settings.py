@@ -123,7 +123,10 @@ def normalise_path(path: str) -> str:
         return text
 
 
-def _writable(path: str) -> bool:
+def is_writable_dir(path: str) -> bool:
+    """目录是否存在（可创建）且可写；用于录制目录等设置项校验。"""
+    if not path:
+        return False
     try:
         os.makedirs(path, exist_ok=True)
         probe = os.path.join(path, ".write_test")
@@ -133,6 +136,10 @@ def _writable(path: str) -> bool:
         return True
     except Exception:
         return False
+
+
+def _writable(path: str) -> bool:
+    return is_writable_dir(path)
 
 
 def default_record_dir() -> str:
@@ -198,7 +205,9 @@ class AppSettings:
     # --- 常用属性 ---
     @property
     def language(self) -> str:
-        return str(self.get("language", "zh_CN"))
+        """界面语言：白名单校验，ini 中未知值回退简体中文，避免 UI 构造崩溃。"""
+        value = str(self.get("language", "zh_CN"))
+        return value if value in ("zh_CN", "zh_TW", "en") else "zh_CN"
 
     @language.setter
     def language(self, value: str) -> None:

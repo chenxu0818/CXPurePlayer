@@ -453,6 +453,61 @@ def _bits_per_pixel_frame(stream: StreamInfo, bitrate: str) -> str:
     return ""
 
 
+def _rate_mode_label(value) -> str:
+    """把 VBR/CBR、Variable/Constant 统一成 MediaInfo 风格文案；未知返回空。"""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    low = text.lower()
+    if low in ("cbr", "cfr", "constant", "const"):
+        return "Constant"
+    if low in ("vbr", "vfr", "variable", "var"):
+        return "Variable"
+    return text
+
+
+def _frame_rate_mode(stream: StreamInfo) -> str:
+    """帧率模式：只使用探测到的真实信息，不把未知帧率一律当作 Constant。"""
+    raw = stream.raw or {}
+    for key in ("frame_rate_mode", "frame-rate-mode"):
+        value = raw.get(key)
+        if value:
+            return _rate_mode_label(value)
+    avg = raw.get("avg_frame_rate")
+    ref = raw.get("r_frame_rate") or stream.r_frame_rate
+    try:
+        if avg and ref:
+            def _ratio(text: str) -> float:
+                parts = str(text).split("/")
+                return float(parts[0]) / float(parts[1] or 1) if len(parts) > 1 else float(parts[0])
+            r_fps, a_fps = _ratio(ref), _ratio(avg)
+            if r_fps > 0 and a_fps > 0 and abs(r_fps - a_fps) / r_fps > 0.01:
+                return "Variable"
+    except (TypeError, ValueError, ZeroDivisionError):
+        pass
+    return ""
+
+
+_LOSSLESS_CODECS = frozenset({
+    "flac", "alac", "ape", "wavpack", "tta", "tak", "truehd", "mlp",
+})
+
+
+def _compression_mode(stream: StreamInfo) -> str:
+    """音频压缩模式：优先使用原始字段，其次按编码格式判断，不硬写 Lossy。"""
+    raw = stream.raw or {}
+    for key in ("compression_mode", "compression-mode"):
+        value = raw.get(key)
+        if value:
+            return str(value)
+    codec = (stream.codec_name or "").lower()
+    if not codec:
+        return ""
+    if codec in _LOSSLESS_CODECS or codec.startswith("pcm_"):
+        return "Lossless"
+    return "Lossy"
+
+
 def _fps_lines(stream: StreamInfo, info: MediaInfo, add) -> None:
     fps = str(stream.r_frame_rate or info.frame_rate or "")
     if not fps:
@@ -464,7 +519,9 @@ def _fps_lines(stream: StreamInfo, info: MediaInfo, add) -> None:
             f = f / den if den else 0
         if f:
             add("Frame rate", f"{f:.3f} FPS")
-            add("Frame rate mode", "Constant")
+            mode = _frame_rate_mode(stream)
+            if mode:
+                add("Frame rate mode", mode)
     except (ValueError, ZeroDivisionError):
         add("Frame rate", fps)
 
@@ -534,10 +591,10 @@ def _section_video(stream: StreamInfo, info: MediaInfo) -> List[str]:
                 break
     elif pix.startswith(("rgb", "bgr")):
         add("Color space", "RGB")
-    # Bit depth 对视频流必须始终展示：优先从像素格式精确解析；像素格式未知时
-    # 回退 8 bits（绝大多数视频为 8bit），避免字段整个消失。绝不使用 mpv 的
-    # average-bpp——那是每像素平均位数（8bit yuv420p 为 12），不是位深。
-    depth = _bit_depth(pix) or "8 bits"
+    # Bit depth：从像素格式精确解析；完全没有像素格式信息（mpv/ffprobe 尚未
+    # 就绪）时保持历史行为回退 8 bits，避免字段整个消失；但像素格式存在却
+    # 无法识别时不强行标 8 bits。绝不使用 mpv 的 average-bpp（每像素平均位数）。
+    depth = _bit_depth(pix) or ("" if pix else "8 bits")
     add("Bit depth", depth)
     add("Bits/(Pixel*Frame)", _bits_per_pixel_frame(stream, bitrate))
     try:
@@ -576,8 +633,11 @@ def _section_audio(stream: StreamInfo, info: MediaInfo) -> List[str]:
     add("Codec ID", _codec_id(stream))
     add("Duration", _duration(raw.get("demux-duration") or info.duration))
     bitrate = stream.bit_rate or raw.get("demux-bitrate") or ""
-    if bitrate:
-        add("Bit rate mode", "Constant")
+    rate_mode = _rate_mode_label(
+        raw.get("bit_rate_mode") or raw.get("bit-rate-mode") or ""
+    )
+    if rate_mode:
+        add("Bit rate mode", rate_mode)
     add("Bit rate", _kbps(bitrate))
     if stream.channels:
         names = {1: "Mono", 2: "Stereo", 6: "5.1"}
@@ -588,9 +648,9 @@ def _section_audio(stream: StreamInfo, info: MediaInfo) -> List[str]:
     if layout:
         add("Channel layout", str(layout))
     add("Sampling rate", _mhz(stream.sample_rate))
-    if aparams.get("format"):
-        add("Format", f"{fmt} / {aparams['format']}")
-    add("Compression mode", "Lossy")
+    compression = _compression_mode(stream)
+    if compression:
+        add("Compression mode", compression)
     try:
         stream_size = float(bitrate or 0) * float(raw.get("demux-duration") or info.duration) / 8
         if stream_size and info.size:
@@ -644,8 +704,9 @@ def format_media_info(info: MediaInfo) -> str:
         general.append(_line("File size", _human_size(info.size)))
     if info.duration:
         general.append(_line("Duration", _duration(info.duration)))
-    if info.bitrate_mode:
-        general.append(_line("Overall bit rate mode", "Variable" if info.bitrate_mode.upper() == "VBR" else "Variable"))
+    overall_mode = _rate_mode_label(info.bitrate_mode)
+    if overall_mode:
+        general.append(_line("Overall bit rate mode", overall_mode))
     if overall:
         general.append(_line("Overall bit rate", _kbps(str(int(overall)))))
     if info.frame_rate:

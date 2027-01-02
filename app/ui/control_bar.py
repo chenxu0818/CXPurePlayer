@@ -206,7 +206,11 @@ class ControlBar(QWidget):
         self.muteToggled.emit(self._muted)
 
     def set_time(self, pos: float, duration: float, live: bool = False) -> None:
-        self.time_label.setText(f"{format_time(pos, live)} / {format_time(duration)}")
+        # 直播只显示直播标识，不能拼接成「● LIVE / 00:00」。
+        if live:
+            self.time_label.setText(format_time(pos, live=True))
+            return
+        self.time_label.setText(f"{format_time(pos)} / {format_time(duration)}")
 
     def set_codecs(self, video: str, audio: str) -> None:
         self._video_codec = video

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.i18n import tr
-from ..core.models import Channel
+from ..core.models import Channel, valid_stream_url
 from .dialog_utils import TextInputDialog, get_open_files, get_save_file
 from .icons import icon
 from .widget_utils import auto_retranslate
@@ -146,7 +146,7 @@ class IptvPanel(QWidget):
         move_down.setEnabled(self._can_move(channel, 1))
         move_down.triggered.connect(lambda: self._move_channel(channel, 1))
         menu.addAction(tr("新建录制任务"), lambda: self.newTask.emit(channel))
-        menu.addAction(tr("删除"), self._on_delete_channel)
+        menu.addAction(tr("删除"), lambda: self._on_delete_channel(channel))
         return menu
 
     def _group_positions(self, channel) -> list[int]:
@@ -221,6 +221,9 @@ class IptvPanel(QWidget):
         url, ok = TextInputDialog.get_text(self, tr("新增频道"), "URL", metrics=self.m)
         if not ok or not url.strip():
             return
+        if not valid_stream_url(url):
+            QMessageBox.warning(self, tr("提示"), tr("请输入有效的频道地址"))
+            return
         group, ok = TextInputDialog.get_text(
             self, tr("新增频道"), tr("分组"), "默认分组", self.m
         )
@@ -240,8 +243,10 @@ class IptvPanel(QWidget):
                 break
         self._emit_channels()
 
-    def _on_delete_channel(self) -> None:
-        channel = self._selected_channel()
+    def _on_delete_channel(self, channel=None) -> None:
+        # 右键菜单显式传入被右键的频道；无参调用回退到当前选中项。
+        if channel is None:
+            channel = self._selected_channel()
         if channel is None:
             return
         if QMessageBox.question(self, tr("提示"), f"{tr('删除')} {channel.name}?") != QMessageBox.StandardButton.Yes:

@@ -28,7 +28,7 @@ from ..core.logger import init_loggers, log_error, log_info
 from ..core.diagnostics import diag, diag_every
 from ..core.qt_translator import install_qt_translator
 from ..core.media_info import MediaInfoCache, codec_label
-from ..core.models import Channel, MediaInfo, RecordTask, TaskStatus, format_speed
+from ..core.models import Channel, MediaInfo, RecordTask, TaskStatus, format_speed, valid_stream_url
 from ..core.m3u_parser import export_m3u, parse_m3u
 from ..core.mpv_player import MpvPlayer
 from ..core.recorder import Recorder
@@ -854,11 +854,17 @@ class MainWindow(QMainWindow):
 
     def _open_folder(self) -> None:
         path = get_existing_directory(self, tr("选择文件夹"), metrics=self.metrics)
-        if path:
-            self._open_paths([
-                os.path.join(path, name) for name in sorted(os.listdir(path))
-                if os.path.splitext(name)[1].lower() in PlayerWidget.VIDEO_EXTS
-            ])
+        if not path:
+            return
+        try:
+            names = sorted(os.listdir(path))
+        except OSError as exc:
+            log_error(f"[打开文件夹] 读取目录失败 {path}: {exc}")
+            return
+        self._open_paths([
+            os.path.join(path, name) for name in names
+            if os.path.splitext(name)[1].lower() in PlayerWidget.VIDEO_EXTS
+        ])
 
     def queue_launch_files(self, paths: list[str]) -> None:
         """文件关联/命令行传入的文件先入队；内核就绪后再播放。
@@ -1052,6 +1058,7 @@ class MainWindow(QMainWindow):
         self._live = False
         self._stopped = False
         self._current_path = path
+        self._osd_details = {}
         self.player_widget.set_has_media(True)
         self.control.set_has_media(True)
         self.player.open(path, start_pos=start_pos)
@@ -1069,6 +1076,7 @@ class MainWindow(QMainWindow):
         self._live = True
         self._stopped = False
         self._current_path = channel.url
+        self._osd_details = {}
         self.player_widget.set_has_media(True)
         self.control.set_has_media(True)
         self.player.open(channel.url, live=True)
@@ -1332,6 +1340,7 @@ class MainWindow(QMainWindow):
         if path and not self._live:
             self._current_path = path
             self.title_bar.set_media_name(os.path.basename(path))
+        self._osd_details = {}
         self.osd.set_info(self.player.state, os.path.basename(path), {})
 
     def _on_end(self) -> None:
@@ -1385,6 +1394,20 @@ class MainWindow(QMainWindow):
         self.info_cache.probe_with_player(path, self.player, live=self._live)
 
     def _on_info_ready(self, info: MediaInfo) -> None:
+        current = getattr(self, "_current_path", "") or ""
+        incoming = getattr(info, "path", "") or ""
+        if current and incoming and incoming != current:
+            same = False
+            try:
+                same = (
+                    os.path.normcase(os.path.abspath(incoming))
+                    == os.path.normcase(os.path.abspath(current))
+                )
+            except (OSError, ValueError):
+                same = False
+            if not same:
+                # 旧媒体的异步探测结果晚到：忽略，不能用它覆盖当前界面信息。
+                return
         self._last_media_info = info
         # 章节刻度必须与进度条 range 使用同一时基（mpv 的 duration，单位秒）。
         # 若信息源时长异常，退回进度条当前 range 换算，避免刻度全部挤在左端。
@@ -1713,6 +1736,9 @@ class MainWindow(QMainWindow):
         )
         if not ok or not url.strip():
             return
+        if not valid_stream_url(url):
+            QMessageBox.warning(self, tr("提示"), tr("请输入有效的频道地址"))
+            return
         group, ok = TextInputDialog.get_text(
             self, tr("编辑频道"), tr("分组"), channel.group, self.metrics
         )
@@ -1745,7 +1771,7 @@ class MainWindow(QMainWindow):
             time_end=values.get("time_end", ""),
         )
         if error:
-            QMessageBox.warning(self, tr("错误"), error)
+            QMessageBox.warning(self, tr("错误"), tr(error))
         else:
             self._refresh_tasks()
 
@@ -1778,7 +1804,7 @@ class MainWindow(QMainWindow):
         values["channel"] = values.pop("name", task.channel)
         error = self.recorder.update_task(task_id, **values)
         if error:
-            QMessageBox.warning(self, tr("提示"), error)
+            QMessageBox.warning(self, tr("提示"), tr(error))
 
     def _task_delete(self, task_id: str) -> None:
         error = self.recorder.remove_task(task_id)

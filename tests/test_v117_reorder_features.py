@@ -58,8 +58,8 @@ def _child_item(panel, name):
 
 
 def test_version_is_117():
-    assert APP_VERSION == "v1.2.3"
-    assert APP_VERSION_TAG == "v1.2.3"
+    assert APP_VERSION == "v1.2.4"
+    assert APP_VERSION_TAG == "v1.2.4"
 
 
 def test_move_up_swaps_only_with_previous_same_group():

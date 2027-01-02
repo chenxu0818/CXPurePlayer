@@ -163,8 +163,9 @@ class OsdOverlay(QWidget):
     def set_info(self, state: MediaState, name: str, details: dict | None = None) -> None:
         self._state = state
         self._media_name = name or state.title
-        if details:
-            self._details = details
+        # 传空 dict 表示切换媒体，必须覆盖旧详情，避免残留上一个媒体的信息。
+        if details is not None:
+            self._details = dict(details)
         if self.isVisible():
             self.refresh_geometry()
             self.update()
@@ -241,7 +242,7 @@ class OsdOverlay(QWidget):
         lines.append((f"  {tr('文件名')}: {self._media_name or '--'}", False))
         lines.append((f"  {tr('当前时间')}: {self._fmt(s.time_pos)} / {duration}", False))
         lines.append((f"  {tr('播放速度')}: {format_speed(s.speed)}   {tr('音量')}: {s.volume}%"
-                      f"  ({tr('静音') if s.muted else 'ON'})", False))
+                      f"  ({tr('静音') if s.muted else tr('开启')})", False))
         lines.append(("", False))
         lines.append((tr("视频"), True))
         lines.append((f"  {tr('视频编码')}: {d.get('video_codec') or s.video_codec or '--'}"
@@ -249,7 +250,7 @@ class OsdOverlay(QWidget):
         lines.append((f"  {tr('分辨率')}: {d.get('resolution') or '--'}"
                       f"   {tr('宽高比')}: {d.get('aspect') or '--'}"
                       f"   {tr('扫描方式')}: {d.get('scan') or '--'}", False))
-        lines.append((f"  {tr('帧率')}: {d.get('fps') or '--'} fps"
+        lines.append((f"  {tr('帧率')}: {d.get('fps') or '--'} {tr('帧/秒')}"
                       f"   {tr('像素格式')}: {d.get('pix_fmt') or '--'}", False))
         lines.append((f"  {tr('视频码率')}: {d.get('video_bitrate') or '--'}"
                       f"   {tr('矩阵系数')}: {d.get('colormatrix') or '--'}", False))

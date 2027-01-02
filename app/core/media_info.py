@@ -193,7 +193,7 @@ def build_info_from_mpv(player, path: str, live: bool = False) -> MediaInfo:
         setattr(info, attr, str(value) if value else "")
     if info.size and info.duration:
         info.overall_bitrate = str(int(info.size * 8 / info.duration))
-        info.bitrate_mode = "CBR"
+        # mpv 不提供码率模式（CBR/VBR）信息，保持为空，不猜测写入 CBR。
 
     # 章节（libmpv chapter-list）
     for chapter in player.property("chapter-list", []) or []:
@@ -284,10 +284,8 @@ def build_info_from_mpv(player, path: str, live: bool = False) -> MediaInfo:
                 raw=raw,
             )
         )
-    # 用音频流码率判断恒定/可变（简单启发：单音频流且位率有值视为 CBR）
+    # 码率模式无法从 mpv 属性可靠判断，保持为空（界面只展示实际探测到的值）。
     audios = [s for s in info.streams if s.codec_type == "audio"]
-    if len(audios) == 1 and audios[0].bit_rate:
-        info.bitrate_mode = "CBR"
 
     # 视频码率：mpv 的 video-bitrate 常为不稳定估算，改用 总码率 - 音频码率 还原，
     # 更接近 MediaInfo 的显示值。
@@ -317,8 +315,10 @@ class MediaInfoCache(QObject):
         super().__init__(parent)
         self._cache: dict[str, MediaInfo] = {}
         self._worker: Optional[ProbeWorker] = None
+        self._generation = 0
+        self._requested_path = ""
         self._mediainfo = MediaInfoBridge(self)
-        self._mediainfo.infoReady.connect(self._on_finished)
+        self._mediainfo.infoReady.connect(self._on_bridge_finished)
         self._mediainfo.failed.connect(
             lambda msg: log_error(f"MediaInfo: {msg}")
         )
@@ -333,6 +333,8 @@ class MediaInfoCache(QObject):
             self._worker.cancel()
             self._worker.wait(500)
             self._worker = None
+        self._requested_path = path
+        self._generation += 1
         cached = self._cache.get(path)
         if cached is not None:
             self.infoReady.emit(cached)
@@ -351,6 +353,9 @@ class MediaInfoCache(QObject):
         if not path:
             return
         self._mediainfo.stop()
+        self._requested_path = path
+        self._generation += 1
+        token = self._generation
         cached = self._cache.get(path)
         if cached is not None:
             self.infoReady.emit(cached)
@@ -359,12 +364,27 @@ class MediaInfoCache(QObject):
             self._worker.cancel()
             self._worker.wait(500)
         worker = ProbeWorker(path, live, self)
-        worker.finishedInfo.connect(self._on_finished)
+        worker.finishedInfo.connect(lambda info, tok=token: self._on_finished(info, tok))
         worker.failed.connect(lambda msg: log_error(f"probe: {msg}"))
         self._worker = worker
         worker.start()
 
-    def _on_finished(self, info: MediaInfo) -> None:
+    def _on_bridge_finished(self, info: MediaInfo) -> None:
+        """MediaInfo 后台线程完成回调：过滤切换媒体后才到达的旧结果。"""
+        if info is None:
+            return
+        if self._requested_path and info.path != self._requested_path:
+            return
+        self._on_finished(info)
+
+    def _on_finished(self, info: MediaInfo, token: Optional[int] = None) -> None:
+        if info is None:
+            return
+        # token 不匹配说明结果来自已被取消/替换的旧探测，直接丢弃。
+        if token is not None and token != self._generation:
+            return
+        if self._requested_path and info.path and info.path != self._requested_path:
+            return
         self._cache[info.path] = info
         self.infoReady.emit(info)
 
@@ -374,10 +394,14 @@ class MediaInfoCache(QObject):
     def invalidate(self, path: str) -> None:
         """轨道/字幕后加载或变更时丢弃旧快照，下次重新读取完整信息。"""
         self._mediainfo.stop()
+        self._generation += 1
+        self._requested_path = ""
         self._cache.pop(path, None)
 
     def clear(self) -> None:
         self._mediainfo.stop()
+        self._generation += 1
+        self._requested_path = ""
         self._cache.clear()
 
 

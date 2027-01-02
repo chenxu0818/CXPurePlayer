@@ -264,19 +264,26 @@ class MediaInfoBridge(QObject):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._worker: Optional[MediaInfoWorker] = None
+        self._token = 0
 
     def start(self, path: str, base: MediaInfo | None = None) -> None:
         self.stop()
+        self._token += 1
+        token = self._token
         worker = MediaInfoWorker(path, base, self)
-        worker.finishedInfo.connect(self._on_finished)
+        # 用 token 拦截被 cancel 后仍可能补发的旧线程结果。
+        worker.finishedInfo.connect(lambda info, tok=token: self._on_finished(info, tok))
         worker.failed.connect(self.failed.emit)
         self._worker = worker
         worker.start()
 
-    def _on_finished(self, info: MediaInfo) -> None:
+    def _on_finished(self, info: MediaInfo, token: Optional[int] = None) -> None:
+        if token is not None and token != self._token:
+            return
         self.infoReady.emit(info)
 
     def stop(self) -> None:
+        self._token += 1
         worker = self._worker
         if worker is not None and worker.isRunning():
             worker.cancel()

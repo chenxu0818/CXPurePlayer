@@ -15,8 +15,8 @@ from app.version import APP_VERSION, APP_VERSION_TAG
 
 
 def test_version_is_119():
-    assert APP_VERSION == "v1.2.3"
-    assert APP_VERSION_TAG == "v1.2.3"
+    assert APP_VERSION == "v1.2.4"
+    assert APP_VERSION_TAG == "v1.2.4"
 
 
 # ---------- 1. 诊断日志开关 ----------

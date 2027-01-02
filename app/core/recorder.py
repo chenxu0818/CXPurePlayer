@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 from PySide6.QtCore import QObject, QThread, Signal, QTimer
 
 from . import ffmpeg_recorder, record_quality
+from .i18n import tr
 from .iptv_store import RecordStore, new_task_id
 from .logger import log_error, log_info, record_logger
 from .models import Channel, RecordTask, TaskStatus
@@ -241,6 +242,53 @@ class Recorder(QObject):
         return next((item for item in self._tasks if item.id == task_id), None)
 
     # ---------- 任务管理 ----------
+    def _validate_fields(self, data: dict) -> str:
+        """校验即将创建/写入的任务字段；返回错误文案，空串表示通过。"""
+        frequency = str(data.get("frequency") or "once")
+        if frequency not in ("once", "daily", "weekly", "custom"):
+            return "录制频率无效"
+        start = parse_time(str(data.get("start_time") or ""))
+        end = parse_time(str(data.get("end_time") or ""))
+        if start is None or end is None:
+            return "时间格式无效"
+        if end <= start:
+            return "结束时间必须晚于开始时间"
+        if frequency != "once":
+            # 循环任务：时段与重复规则必须有效，确保持久化后仍可重排下一次。
+            hs = parse_hhmm(str(data.get("time_start") or ""))
+            he = parse_hhmm(str(data.get("time_end") or ""))
+            if hs is None or he is None:
+                return "循环任务需要有效的开始/结束时间（时分）"
+            if frequency == "weekly" and not any(
+                x.strip() for x in str(data.get("weekdays") or "").split(",")
+            ):
+                return "请至少选择一个星期几"
+            if frequency == "custom" and not any(
+                x.strip() for x in str(data.get("custom_dates") or "").split(",")
+            ):
+                return "请至少选择一个日期"
+        if not str(data.get("channel") or "").strip():
+            return "请先添加 IPTV 频道"
+        if not str(data.get("url") or "").strip():
+            return "请先添加 IPTV 频道"
+        fmt = str(data.get("record_format") or "source").lower()
+        if fmt not in ("source", "ts", "mp4", "mkv"):
+            return "封装格式无效"
+        directory = normalise_path(str(data.get("record_dir") or ""))
+        if not directory:
+            return "录制目录不可写"
+        try:
+            os.makedirs(directory, exist_ok=True)
+        except OSError as exc:
+            return f"录制目录不可写：{exc}"
+        try:
+            free = shutil.disk_usage(directory).free
+            if free < _MIN_FREE_BYTES:
+                return f"磁盘空间不足（剩余 {free / (1024 ** 3):.1f} GB）"
+        except OSError:
+            pass
+        return ""
+
     def add_task(
         self,
         channel: Channel,
@@ -255,47 +303,24 @@ class Recorder(QObject):
         time_start: str = "",
         time_end: str = "",
     ) -> tuple[Optional[RecordTask], str]:
-        start = parse_time(start_time)
-        end = parse_time(end_time)
         frequency = frequency or "once"
-        if frequency == "once":
-            if start is None or end is None or end <= start:
-                return None, "结束时间必须晚于开始时间"
-        else:
-            # 循环任务：以 HH:mm 规则计算第一个具体窗口，start_time/end_time 由对话框
-            # 已填好；这里再校验规则有效，确保持久化后仍可重排下一次。
-            hs = parse_hhmm(time_start)
-            he = parse_hhmm(time_end)
-            if hs is None or he is None:
-                return None, "循环任务需要有效的开始/结束时间（时分）"
-            if start is None or end is None:
-                return None, "时间格式无效"
-            if frequency == "weekly" and not any(
-                x.strip() for x in (weekdays or "").split(",")
-            ):
-                return None, "请至少选择一个星期几"
-            if frequency == "custom" and not any(
-                x.strip() for x in (custom_dates or "").split(",")
-            ):
-                return None, "请至少选择一个日期"
-        if not directory:
-            directory = self._settings.record_dir
-        try:
-            os.makedirs(directory, exist_ok=True)
-        except OSError as exc:
-            return None, f"录制目录不可写：{exc}"
-        try:
-            free = shutil.disk_usage(directory).free
-            if free < _MIN_FREE_BYTES:
-                return None, f"磁盘空间不足（剩余 {free / (1024 ** 3):.1f} GB）"
-        except OSError:
-            pass
+        directory = normalise_path(directory or "") or self._settings.record_dir
+        record_format = record_format or self._settings.record_format
+        error = self._validate_fields({
+            "channel": channel.name, "url": channel.url, "content": content,
+            "start_time": start_time, "end_time": end_time, "record_dir": directory,
+            "record_format": record_format, "frequency": frequency,
+            "weekdays": weekdays, "custom_dates": custom_dates,
+            "time_start": time_start, "time_end": time_end,
+        })
+        if error:
+            return None, error
         task = RecordTask(
             id=new_task_id(), channel=channel.name, url=channel.url,
             content=sanitize(content) or "录制", start_time=start_time,
             end_time=end_time, created_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             record_dir=directory,
-            record_format=record_format or self._settings.record_format,
+            record_format=record_format,
             status=TaskStatus.WAITING.value,
             frequency=frequency, weekdays=weekdays, custom_dates=custom_dates,
             time_start=time_start, time_end=time_end,
@@ -306,7 +331,7 @@ class Recorder(QObject):
             f"创建任务 {task.id} | {task.channel} | 频率={frequency} | "
             f"{task.start_time} ~ {task.end_time} | {task.record_format}"
         )
-        self.message.emit("录制任务已创建")
+        self.message.emit(tr("录制任务已创建"))
         return task, ""
 
     def _reschedule(self, task: RecordTask) -> bool:
@@ -421,12 +446,31 @@ class Recorder(QObject):
             return "任务不存在"
         if task.status != TaskStatus.WAITING.value:
             return "只有等待中的任务可以编辑"
-        for key in (
+        allowed = (
             "channel", "url", "content", "start_time", "end_time", "record_dir",
             "record_format", "frequency", "weekdays", "custom_dates", "time_start", "time_end",
-        ):
+        )
+        candidate = {key: getattr(task, key) for key in allowed}
+        for key in allowed:
             if key in fields:
-                setattr(task, key, fields[key])
+                candidate[key] = fields[key]
+        candidate["frequency"] = str(candidate.get("frequency") or "once")
+        candidate["record_dir"] = (
+            normalise_path(str(candidate.get("record_dir") or "")) or self._settings.record_dir
+        )
+        candidate["record_format"] = str(candidate.get("record_format") or "source").lower()
+        error = self._validate_fields(candidate)
+        if error:
+            return error
+        for key in allowed:
+            value = candidate[key]
+            if key == "content":
+                value = sanitize(str(value or "")) or "录制"
+            elif key in ("weekdays", "custom_dates", "time_start", "time_end", "channel", "url"):
+                value = str(value or "")
+            elif key == "record_format":
+                value = str(value).lower()
+            setattr(task, key, value)
         self._save()
         self.taskChanged.emit(task_id)
         return ""
@@ -576,7 +620,7 @@ class Recorder(QObject):
             # ffmpeg 无事件回调，用定时器监控进程意外退出（断流重连）
             QTimer.singleShot(2000, lambda: self._monitor_ffmpeg(task))
         self._notify(task)
-        self.message.emit(f"开始录制：{task.channel}")
+        self.message.emit(f"{tr('开始录制')}: {task.channel}")
 
     def _monitor_ffmpeg(self, task: RecordTask) -> None:
         """ffmpeg 后端：进程意外退出且未到结束时间时重连；到点由 _tick 收尾。"""

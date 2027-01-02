@@ -115,7 +115,11 @@ class MpvRenderWidget(QOpenGLWidget):
             if not path:
                 continue
             if os.path.isdir(path):
-                for name in sorted(os.listdir(path)):
+                try:
+                    names = sorted(os.listdir(path))
+                except OSError:
+                    continue
+                for name in names:
                     full = os.path.join(path, name)
                     if os.path.isfile(full) and os.path.splitext(name)[1].lower() in self.VIDEO_EXTS:
                         paths.append(full)

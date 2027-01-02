@@ -15,8 +15,8 @@ def _app():
 
 
 def test_version_is_113():
-    assert APP_VERSION == "v1.2.3"
-    assert APP_VERSION_TAG == "v1.2.3"
+    assert APP_VERSION == "v1.2.4"
+    assert APP_VERSION_TAG == "v1.2.4"
 
 
 def _make_win():
